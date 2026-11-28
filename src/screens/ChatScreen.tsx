@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 import { AiEngineMode } from "../api";
+import { BreathingOrb } from "../components/Motion";
 import { TypingDots } from "../components/TypingDots";
 import { StoredMessage } from "../llm";
 import { AppTheme, serifFont } from "../theme";
@@ -27,14 +28,15 @@ function MessageBubble({
   maxBubbleWidth: `${number}%`;
   onOpenResource: (contact: string) => void;
 }) {
-  const slideAnim = useRef(new Animated.Value(8)).current;
+  const slideAnim = useRef(new Animated.Value(10)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const scaleAnim = useRef(new Animated.Value(0.96)).current;
 
   useEffect(() => {
     Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 200,
+        duration: 210,
         useNativeDriver: true,
       }),
       Animated.spring(slideAnim, {
@@ -43,8 +45,14 @@ function MessageBubble({
         friction: 13,
         useNativeDriver: true,
       }),
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        tension: 110,
+        friction: 13,
+        useNativeDriver: true,
+      }),
     ]).start();
-  }, []);
+  }, [fadeAnim, scaleAnim, slideAnim]);
 
   const isUser = item.role === "user";
   const timeLabel = new Date(item.timestamp).toLocaleTimeString([], {
@@ -56,7 +64,7 @@ function MessageBubble({
     <Animated.View
       style={{
         opacity: fadeAnim,
-        transform: [{ translateY: slideAnim }],
+        transform: [{ translateY: slideAnim }, { scale: scaleAnim }],
         alignSelf: isUser ? "flex-end" : "flex-start",
         maxWidth: maxBubbleWidth,
       }}
@@ -193,9 +201,13 @@ export function ChatScreen({
           ]}
         >
           <View style={styles.headerLeft}>
-            <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
-              <View style={[styles.avatarCore, { backgroundColor: theme.accent }]} />
-            </View>
+            <BreathingOrb
+              outerColor={theme.accentSoft}
+              innerColor={theme.accent}
+              size={38}
+              coreSize={13}
+              active={thinking}
+            />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={[

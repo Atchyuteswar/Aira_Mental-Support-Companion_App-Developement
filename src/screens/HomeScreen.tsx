@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import { ActiveModelInfo, AiEngineMode } from "../api";
+import { FadeInView, ScalePressable } from "../components/Motion";
 import { StoredMessage } from "../llm";
 import { MOOD_OPTIONS, MoodEntry, MoodId } from "../moodStorage";
 import { AppTheme, serifFont } from "../theme";
@@ -136,7 +137,7 @@ export function HomeScreen({
     >
       <View style={{ width: "100%", maxWidth, gap: 22 }}>
         {/* Editorial Header */}
-        <View style={styles.headerBlock}>
+        <FadeInView delay={0} distance={10} style={styles.headerBlock}>
           <View style={styles.metaRow}>
             <Text style={[styles.dateText, { color: theme.muted }]}>
               {dateString.toUpperCase()}
@@ -161,7 +162,7 @@ export function HomeScreen({
           >
             {getGreeting()}.
           </Text>
-        </View>
+        </FadeInView>
 
         {/* Model update banner when a newer active model is published */}
         {modelStatus === "ready" && availableModelUpdate && (
@@ -232,38 +233,40 @@ export function HomeScreen({
         )}
 
         {/* Primary Conversation Entry */}
-        <TouchableOpacity
-          activeOpacity={0.88}
-          onPress={onOpenChat}
-          style={[
-            styles.heroCard,
-            { backgroundColor: theme.accent },
-          ]}
-        >
-          <View style={{ flex: 1, gap: 6 }}>
-            <Text style={styles.heroEyebrow}>
-              {messages.length > 1 ? "CONTINUE THREAD" : "NEW CONVERSATION"}
-            </Text>
-            <Text style={[styles.heroTitle, { fontFamily: serifFont }]}>
-              {messages.length > 1
-                ? "Pick up where you left off"
-                : "What's on your mind today?"}
-            </Text>
-            {lastMessage && (
-              <Text style={styles.heroPreview} numberOfLines={2}>
-                {lastMessage.content}
+        <FadeInView delay={60} distance={12}>
+          <ScalePressable
+            scaleTo={0.975}
+            onPress={onOpenChat}
+            style={[
+              styles.heroCard,
+              { backgroundColor: theme.accent },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={styles.heroEyebrow}>
+                {messages.length > 1 ? "CONTINUE THREAD" : "NEW CONVERSATION"}
               </Text>
-            )}
-          </View>
-          <View style={styles.heroArrow}>
-            <Text style={{ color: theme.accent, fontSize: 17, fontWeight: "700" }}>
-              →
-            </Text>
-          </View>
-        </TouchableOpacity>
+              <Text style={[styles.heroTitle, { fontFamily: serifFont }]}>
+                {messages.length > 1
+                  ? "Pick up where you left off"
+                  : "What's on your mind today?"}
+              </Text>
+              {lastMessage && (
+                <Text style={styles.heroPreview} numberOfLines={2}>
+                  {lastMessage.content}
+                </Text>
+              )}
+            </View>
+            <View style={styles.heroArrow}>
+              <Text style={{ color: theme.accent, fontSize: 17, fontWeight: "700" }}>
+                →
+              </Text>
+            </View>
+          </ScalePressable>
+        </FadeInView>
 
         {/* Mood Check-in Strip */}
-        <View style={{ gap: 10 }}>
+        <FadeInView delay={120} distance={12} style={{ gap: 10 }}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: theme.text }]}>
               Check-in
@@ -279,9 +282,9 @@ export function HomeScreen({
             {MOOD_OPTIONS.map((m) => {
               const active = latestTodayMood?.mood === m.id;
               return (
-                <TouchableOpacity
+                <ScalePressable
                   key={m.id}
-                  activeOpacity={0.75}
+                  scaleTo={0.94}
                   onPress={() => {
                     onSelectMood(m.id, moodNote.trim() || undefined);
                     setMoodNote("");
@@ -305,7 +308,7 @@ export function HomeScreen({
                   >
                     {m.label}
                   </Text>
-                </TouchableOpacity>
+                </ScalePressable>
               );
             })}
           </View>
@@ -339,41 +342,47 @@ export function HomeScreen({
               </Text>
             </TouchableOpacity>
           )}
-        </View>
+        </FadeInView>
 
         {/* Conversation Starters */}
-        <View style={{ gap: 10 }}>
+        <FadeInView delay={180} distance={12} style={{ gap: 10 }}>
           <Text style={[styles.sectionTitle, { color: theme.text }]}>
             Prompts
           </Text>
           <View style={styles.starterGrid}>
             {STARTERS.map((s) => (
-              <TouchableOpacity
+              <View
                 key={s.id}
-                activeOpacity={0.78}
-                onPress={() => onStartChatWithPrompt(s.prompt)}
-                style={[
-                  styles.starterCard,
-                  {
-                    backgroundColor: theme.surface,
-                    borderColor: theme.border,
-                    width: isCompact ? "100%" : isTablet ? "23.5%" : "48.3%",
-                  },
-                ]}
+                style={{ width: isCompact ? "100%" : isTablet ? "23.5%" : "48.3%" }}
               >
-                <Text style={[styles.starterTag, { color: theme.warm }]}>
-                  {s.tag.toUpperCase()}
-                </Text>
-                <Text style={[styles.starterTitle, { color: theme.text }]}>
-                  {s.title}
-                </Text>
-              </TouchableOpacity>
+                <ScalePressable
+                  scaleTo={0.965}
+                  onPress={() => onStartChatWithPrompt(s.prompt)}
+                  style={[
+                    styles.starterCard,
+                    {
+                      backgroundColor: theme.surface,
+                      borderColor: theme.border,
+                      width: "100%",
+                    },
+                  ]}
+                >
+                  <Text style={[styles.starterTag, { color: theme.warm }]}>
+                    {s.tag.toUpperCase()}
+                  </Text>
+                  <Text style={[styles.starterTitle, { color: theme.text }]}>
+                    {s.title}
+                  </Text>
+                </ScalePressable>
+              </View>
             ))}
           </View>
-        </View>
+        </FadeInView>
 
         {/* Editorial Daily Reflection */}
-        <View
+        <FadeInView
+          delay={240}
+          distance={12}
           style={[
             styles.reflectionBlock,
             { borderLeftColor: theme.accent, backgroundColor: theme.surface },
@@ -410,7 +419,7 @@ export function HomeScreen({
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </FadeInView>
       </View>
     </ScrollView>
   );

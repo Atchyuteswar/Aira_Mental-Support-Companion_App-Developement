@@ -11,27 +11,35 @@ export function ScreenView({
   children: ReactNode;
 }) {
   const opacity = useRef(new Animated.Value(active ? 1 : 0)).current;
-  const translateY = useRef(new Animated.Value(active ? 0 : 6)).current;
+  const translateY = useRef(new Animated.Value(active ? 0 : 10)).current;
+  const scale = useRef(new Animated.Value(active ? 1 : 0.988)).current;
 
   useEffect(() => {
     if (!active) return;
-    opacity.setValue(0.35);
-    translateY.setValue(6);
+    opacity.setValue(0.25);
+    translateY.setValue(10);
+    scale.setValue(0.988);
     Animated.parallel([
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 160,
+        duration: 210,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
         toValue: 0,
-        duration: 160,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(scale, {
+        toValue: 1,
+        duration: 220,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
     ]).start();
-  }, [active]);
+  }, [active, opacity, scale, translateY]);
 
   if (!mounted) return null;
 
@@ -40,7 +48,7 @@ export function ScreenView({
       style={[
         styles.container,
         !active && styles.hidden,
-        active && { opacity, transform: [{ translateY }] },
+        active && { opacity, transform: [{ translateY }, { scale }] },
       ]}
       pointerEvents={active ? "auto" : "none"}
     >

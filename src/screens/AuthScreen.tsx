@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { loginAccount, registerAccount } from "../api";
 import { AuthSession } from "../authStorage";
+import { BreathingOrb, FadeInView } from "../components/Motion";
 import { AppTheme, serifFont } from "../theme";
 
 export function AuthScreen({
@@ -65,7 +66,9 @@ export function AuthScreen({
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <View
+        <FadeInView
+          distance={16}
+          duration={340}
           style={[
             styles.card,
             {
@@ -75,9 +78,12 @@ export function AuthScreen({
             },
           ]}
         >
-          <View style={[styles.logoOrb, { backgroundColor: theme.accentSoft }]}>
-            <View style={[styles.logoCore, { backgroundColor: theme.accent }]} />
-          </View>
+          <BreathingOrb
+            outerColor={theme.accentSoft}
+            innerColor={theme.accent}
+            size={52}
+            coreSize={17}
+          />
 
           <Text style={[styles.title, { color: theme.text, fontFamily: serifFont }]}>
             Aira
@@ -222,7 +228,7 @@ export function AuthScreen({
               Continue without account
             </Text>
           </TouchableOpacity>
-        </View>
+        </FadeInView>
       </ScrollView>
     </KeyboardAvoidingView>
   );
