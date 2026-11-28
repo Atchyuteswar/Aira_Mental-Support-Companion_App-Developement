@@ -47,8 +47,10 @@ import {
   loadChatSessions,
   saveChatSessions,
 } from "./src/chatHistoryStorage";
-import { TabBar, TabId } from "./src/components/TabBar";
+import { ScreenView } from "./src/components/ScreenView";
+import { TabBar } from "./src/components/TabBar";
 import { getOrCreateDeviceId } from "./src/deviceId";
+import { useAppNavigation } from "./src/navigation";
 import {
   JournalEntry,
   loadJournalEntries,
@@ -165,8 +167,9 @@ function AppRoot() {
     themeMode === "system" ? systemScheme === "dark" : themeMode === "dark";
   const theme = isDark ? darkTheme : lightTheme;
 
-  const [activeTab, setActiveTab] = useState<TabId>("home");
-  const [showChatHistory, setShowChatHistory] = useState(false);
+  const { activeTab, subScreen, visitedTabs, navigate, goBack } =
+    useAppNavigation("home");
+  const showChatHistory = activeTab === "chat" && subScreen === "history";
   const [authChecked, setAuthChecked] = useState(false);
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const [guestMode, setGuestMode] = useState(false);
@@ -358,8 +361,7 @@ function AppRoot() {
     const fresh = [createWelcomeMessage()];
     setMessages(fresh);
     await saveLocalHistory(fresh);
-    setShowChatHistory(false);
-    setActiveTab("chat");
+    navigate("chat");
   };
 
   const handleClearChat = async () => {
@@ -385,8 +387,7 @@ function AppRoot() {
       saveChatSessions(updatedSessions),
       saveLocalHistory(session.messages),
     ]);
-    setShowChatHistory(false);
-    setActiveTab("chat");
+    navigate("chat");
   };
 
   const handleDeleteSession = async (sessionId: string) => {
@@ -519,7 +520,7 @@ function AppRoot() {
   const handleDiscussJournal = (body: string) => {
     const snippet = body.length > 260 ? `${body.slice(0, 260)}…` : body;
     setInput(`I just wrote this in my journal and wanted to talk it through:\n\n${snippet}`);
-    setActiveTab("chat");
+    navigate("chat");
   };
 
   const handleSyncNow = async () => {
@@ -554,7 +555,7 @@ function AppRoot() {
 
   const handleStartChatWithPrompt = (prompt: string) => {
     setInput(prompt);
-    setActiveTab("chat");
+    navigate("chat");
   };
 
   const handleSend = async () => {
@@ -681,7 +682,7 @@ function AppRoot() {
       {useSideRail && (
         <TabBar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={(tab) => navigate(tab)}
           theme={theme}
           maxWidth={maxWidth}
           variant="rail"
@@ -690,7 +691,7 @@ function AppRoot() {
       )}
 
       <View style={{ flex: 1 }}>
-        {activeTab === "home" && (
+        <ScreenView active={activeTab === "home"} mounted={visitedTabs.home}>
           <HomeScreen
             theme={theme}
             horizontalPad={horizontalPad}
@@ -707,12 +708,15 @@ function AppRoot() {
             onDownloadModel={handleDownloadModel}
             onSelectMood={handleSelectMood}
             onStartChatWithPrompt={handleStartChatWithPrompt}
-            onOpenChat={() => setActiveTab("chat")}
-            onOpenWellness={() => setActiveTab("wellness")}
+            onOpenChat={() => navigate("chat")}
+            onOpenWellness={() => navigate("wellness")}
           />
-        )}
+        </ScreenView>
 
-        {activeTab === "chat" && !showChatHistory && (
+        <ScreenView
+          active={activeTab === "chat" && !showChatHistory}
+          mounted={visitedTabs.chat}
+        >
           <ChatScreen
             theme={theme}
             horizontalPad={horizontalPad}
@@ -729,28 +733,30 @@ function AppRoot() {
             streamingText={streamingText}
             onSend={handleSend}
             onClearChat={handleStartNewChat}
-            onOpenHistory={() => setShowChatHistory(true)}
+            onOpenHistory={() => navigate("chat", "history")}
             onOpenResource={openResource}
           />
+        </ScreenView>
+
+        {showChatHistory && (
+          <ScreenView active={showChatHistory} mounted={showChatHistory}>
+            <HistoryScreen
+              theme={theme}
+              horizontalPad={horizontalPad}
+              maxWidth={maxWidth}
+              currentMessages={messages}
+              sessions={sessions}
+              restoring={restoringHistory}
+              onOpenCurrentChat={() => goBack()}
+              onStartNewChat={handleStartNewChat}
+              onResumeSession={handleResumeSession}
+              onDeleteSession={handleDeleteSession}
+              onRestoreFromServer={handleRestoreFromServer}
+            />
+          </ScreenView>
         )}
 
-        {activeTab === "chat" && showChatHistory && (
-          <HistoryScreen
-            theme={theme}
-            horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            currentMessages={messages}
-            sessions={sessions}
-            restoring={restoringHistory}
-            onOpenCurrentChat={() => setShowChatHistory(false)}
-            onStartNewChat={handleStartNewChat}
-            onResumeSession={handleResumeSession}
-            onDeleteSession={handleDeleteSession}
-            onRestoreFromServer={handleRestoreFromServer}
-          />
-        )}
-
-        {activeTab === "journal" && (
+        <ScreenView active={activeTab === "journal"} mounted={visitedTabs.journal}>
           <JournalScreen
             theme={theme}
             horizontalPad={horizontalPad}
@@ -762,9 +768,9 @@ function AppRoot() {
             onDelete={handleDeleteJournal}
             onTalkAbout={handleDiscussJournal}
           />
-        )}
+        </ScreenView>
 
-        {activeTab === "wellness" && (
+        <ScreenView active={activeTab === "wellness"} mounted={visitedTabs.wellness}>
           <WellnessScreen
             theme={theme}
             horizontalPad={horizontalPad}
@@ -779,9 +785,9 @@ function AppRoot() {
             onDeleteMemory={handleDeleteMemory}
             onOpenResource={openResource}
           />
-        )}
+        </ScreenView>
 
-        {activeTab === "settings" && (
+        <ScreenView active={activeTab === "settings"} mounted={visitedTabs.settings}>
           <SettingsScreen
             theme={theme}
             horizontalPad={horizontalPad}
@@ -811,13 +817,13 @@ function AppRoot() {
             onClearChat={handleClearChat}
             onClearMoods={handleClearMoods}
           />
-        )}
+        </ScreenView>
       </View>
 
       {!useSideRail && (
         <TabBar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={(tab) => navigate(tab)}
           theme={theme}
           maxWidth={maxWidth}
           compactVertical={compactVertical}
