@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Animated,
   Platform,
   StyleSheet,
   Text,
@@ -61,6 +62,36 @@ export function TabBar({
   const { width } = useWindowDimensions();
   const isNarrow = width < 360;
   const iconSize = compactVertical ? 20 : isNarrow ? 21 : 23;
+  const pillWidth = isNarrow ? 50 : 58;
+  const pillHeight = compactVertical ? 30 : 34;
+  const pillTop = compactVertical ? 7 : 2;
+  const outerPadTop = compactVertical ? 6 : 10;
+
+  const [innerWidth, setInnerWidth] = useState(0);
+  const activeIndex = Math.max(
+    0,
+    TABS.findIndex((t) => t.id === activeTab),
+  );
+  const slotWidth = innerWidth > 0 ? innerWidth / TABS.length : 0;
+  const slideX = useRef(new Animated.Value(0)).current;
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    if (slotWidth <= 0) return;
+    const target = activeIndex * slotWidth;
+    if (!initializedRef.current) {
+      initializedRef.current = true;
+      slideX.setValue(target);
+      return;
+    }
+    Animated.spring(slideX, {
+      toValue: target,
+      damping: 20,
+      stiffness: 260,
+      mass: 0.85,
+      useNativeDriver: true,
+    }).start();
+  }, [activeIndex, slotWidth, slideX]);
 
   if (variant === "rail") {
     return (
@@ -97,11 +128,23 @@ export function TabBar({
                 style={[
                   styles.railBtn,
                   !expandedRail && { justifyContent: "center", paddingHorizontal: 0 },
-                  active && { backgroundColor: theme.accentSoft },
+                  active && {
+                    backgroundColor: theme.accentSoft,
+                    borderColor: `${theme.accent}33`,
+                    borderWidth: 1,
+                  },
                 ]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
               >
+                {active && (
+                  <View
+                    style={[
+                      styles.railActiveBar,
+                      { backgroundColor: theme.accent },
+                    ]}
+                  />
+                )}
                 {renderTabIcon(tab.id, color, 22)}
                 {expandedRail && (
                   <Text
@@ -130,7 +173,7 @@ export function TabBar({
         {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
-          paddingTop: compactVertical ? 6 : 10,
+          paddingTop: outerPadTop,
           paddingBottom: compactVertical
             ? 6
             : Platform.OS === "android"
@@ -140,7 +183,49 @@ export function TabBar({
         },
       ]}
     >
-      <View style={[styles.inner, { maxWidth }]}>
+      <View
+        style={[styles.inner, { maxWidth }]}
+        onLayout={(e) => {
+          const next = e.nativeEvent.layout.width;
+          if (Math.abs(next - innerWidth) > 0.5) setInnerWidth(next);
+        }}
+      >
+        {slotWidth > 0 && (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.slidingSlot,
+              {
+                width: slotWidth,
+                transform: [{ translateX: slideX }],
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.topBarIndicator,
+                {
+                  top: -outerPadTop,
+                  backgroundColor: theme.accent,
+                },
+              ]}
+            />
+            <View
+              style={[
+                styles.slidingPill,
+                {
+                  top: pillTop,
+                  width: pillWidth,
+                  height: pillHeight,
+                  borderRadius: pillHeight / 2,
+                  backgroundColor: theme.accentSoft,
+                  borderColor: `${theme.accent}33`,
+                },
+              ]}
+            />
+          </Animated.View>
+        )}
+
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
           const color = active ? theme.accent : theme.muted;
@@ -153,6 +238,7 @@ export function TabBar({
               hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               style={[
                 styles.tabBtn,
+                { paddingTop: pillTop },
                 compactVertical && { minHeight: 44, gap: 2 },
               ]}
               accessibilityRole="tab"
@@ -163,9 +249,11 @@ export function TabBar({
                 style={[
                   styles.iconPill,
                   {
-                    width: isNarrow ? 48 : 56,
-                    height: compactVertical ? 28 : 34,
-                    backgroundColor: active ? theme.accentSoft : "transparent",
+                    width: pillWidth,
+                    height: pillHeight,
+                    borderRadius: pillHeight / 2,
+                    backgroundColor:
+                      slotWidth === 0 && active ? theme.accentSoft : "transparent",
                   },
                 ]}
               >
@@ -202,17 +290,35 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    position: "relative",
+  },
+  slidingSlot: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    alignItems: "center",
+  },
+  topBarIndicator: {
+    position: "absolute",
+    width: 28,
+    height: 3,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+  },
+  slidingPill: {
+    position: "absolute",
+    borderWidth: 1,
   },
   tabBtn: {
     flex: 1,
     minWidth: 0,
     minHeight: 56,
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "flex-start",
     gap: 4,
   },
   iconPill: {
-    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -246,11 +352,20 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   railBtn: {
+    position: "relative",
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 14,
     minHeight: 48,
     borderRadius: 12,
+  },
+  railActiveBar: {
+    position: "absolute",
+    left: 0,
+    width: 3,
+    height: 22,
+    borderTopRightRadius: 3,
+    borderBottomRightRadius: 3,
   },
 });
