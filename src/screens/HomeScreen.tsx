@@ -1,0 +1,546 @@
+import React, { useState } from "react";
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import { ActiveModelInfo, AiEngineMode } from "../api";
+import { StoredMessage } from "../llm";
+import { MOOD_OPTIONS, MoodEntry, MoodId } from "../moodStorage";
+import { AppTheme, serifFont } from "../theme";
+
+export type ModelStatus =
+  | "verifying"
+  | "loading"
+  | "ready"
+  | "not_downloaded"
+  | "downloading"
+  | "error";
+
+type StarterCard = {
+  id: string;
+  tag: string;
+  title: string;
+  prompt: string;
+};
+
+const STARTERS: StarterCard[] = [
+  {
+    id: "unpack",
+    tag: "Reflect",
+    title: "Unpack my day",
+    prompt: "Can I unpack how my day went with you?",
+  },
+  {
+    id: "calm",
+    tag: "Ground",
+    title: "Slow racing thoughts",
+    prompt: "My mind is racing a bit right now. Can you help me slow down and ground myself?",
+  },
+  {
+    id: "gratitude",
+    tag: "Notice",
+    title: "Find small wins",
+    prompt: "Help me notice one or two small wins from today, even if the day felt tough.",
+  },
+  {
+    id: "vent",
+    tag: "Listen",
+    title: "Just listen",
+    prompt: "I just need to vent for a minute without trying to fix anything yet.",
+  },
+];
+
+const DAILY_PROMPTS = [
+  "What's taking up the most space in your head right now?",
+  "What happened today that you haven't said out loud yet?",
+  "What's one thing you'd rather not deal with this week?",
+  "What went better than you expected recently?",
+];
+
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+export function HomeScreen({
+  theme,
+  horizontalPad,
+  maxWidth,
+  isCompact = false,
+  isTablet = false,
+  messages,
+  moodEntries,
+  streakDays,
+  engineMode,
+  modelStatus,
+  downloadProgress,
+  availableModelUpdate,
+  onDownloadModel,
+  onSelectMood,
+  onStartChatWithPrompt,
+  onOpenChat,
+  onOpenWellness,
+}: {
+  theme: AppTheme;
+  horizontalPad: number;
+  maxWidth: number | `${number}%`;
+  isCompact?: boolean;
+  isTablet?: boolean;
+  messages: StoredMessage[];
+  moodEntries: MoodEntry[];
+  streakDays: number;
+  engineMode: AiEngineMode;
+  modelStatus: ModelStatus;
+  downloadProgress: number;
+  availableModelUpdate: ActiveModelInfo | null;
+  onDownloadModel: () => void;
+  onSelectMood: (mood: MoodId, note?: string) => void;
+  onStartChatWithPrompt: (prompt: string) => void;
+  onOpenChat: () => void;
+  onOpenWellness: () => void;
+}) {
+  const [moodNote, setMoodNote] = useState("");
+  const now = new Date();
+  const dateString = now.toLocaleDateString([], {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+  const todayStr = now.toDateString();
+  const latestTodayMood = moodEntries.find(
+    (entry) => new Date(entry.timestamp).toDateString() === todayStr,
+  );
+  const selectedMoodOption = MOOD_OPTIONS.find(
+    (m) => m.id === latestTodayMood?.mood,
+  );
+
+  const lastMessage = messages[messages.length - 1];
+  const dayPrompt = DAILY_PROMPTS[now.getDate() % DAILY_PROMPTS.length];
+
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      contentContainerStyle={{
+        paddingHorizontal: horizontalPad,
+        paddingTop: 22,
+        paddingBottom: 32,
+        alignItems: "center",
+      }}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={{ width: "100%", maxWidth, gap: 22 }}>
+        {/* Editorial Header */}
+        <View style={styles.headerBlock}>
+          <View style={styles.metaRow}>
+            <Text style={[styles.dateText, { color: theme.muted }]}>
+              {dateString.toUpperCase()}
+            </Text>
+            <View style={styles.statusInline}>
+              <View style={[styles.dot, { backgroundColor: theme.success }]} />
+              <Text style={[styles.statusLabel, { color: theme.muted }]}>
+                {engineMode === "server" ? "Home Server" : "On-Device"}
+                {streakDays > 0 ? ` · ${streakDays}d streak` : ""}
+              </Text>
+            </View>
+          </View>
+          <Text
+            style={[
+              styles.greeting,
+              {
+                color: theme.text,
+                fontFamily: serifFont,
+                fontSize: isCompact ? 26 : isTablet ? 36 : 32,
+              },
+            ]}
+          >
+            {getGreeting()}.
+          </Text>
+        </View>
+
+        {/* Model update banner when a newer active model is published */}
+        {modelStatus === "ready" && availableModelUpdate && (
+          <View
+            style={[
+              styles.modelBanner,
+              { backgroundColor: theme.surface, borderColor: theme.accent },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: "700" }}>
+                Model update available ({availableModelUpdate.version})
+              </Text>
+              <Text style={{ color: theme.muted, fontSize: 12 }}>
+                {availableModelUpdate.release_notes ||
+                  `New ~${availableModelUpdate.size_mb} MB on-device model ready.`}
+              </Text>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={onDownloadModel}
+              style={[styles.bannerBtn, { backgroundColor: theme.accent }]}
+            >
+              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>
+                Update
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Non-blocking local model status strip */}
+        {modelStatus !== "ready" && (
+          <View
+            style={[
+              styles.modelBanner,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: "600" }}>
+                {modelStatus === "verifying" && "Verifying on-device model..."}
+                {modelStatus === "loading" && "Loading on-device model into memory..."}
+                {modelStatus === "downloading" &&
+                  `Downloading on-device model (${downloadProgress}%)...`}
+                {modelStatus === "not_downloaded" && "On-device model not downloaded"}
+                {modelStatus === "error" && "On-device model unavailable"}
+              </Text>
+              <Text style={{ color: theme.muted, fontSize: 12 }}>
+                {modelStatus === "verifying" || modelStatus === "loading"
+                  ? "Running in the background — you can use the app normally."
+                  : modelStatus === "downloading"
+                    ? "No Hugging Face token needed. Served from your backend."
+                    : "Download once from your server for offline on-device chat."}
+              </Text>
+            </View>
+            {(modelStatus === "not_downloaded" || modelStatus === "error") && (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={onDownloadModel}
+                style={[styles.bannerBtn, { backgroundColor: theme.accentSoft }]}
+              >
+                <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 12.5 }}>
+                  Download
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {/* Primary Conversation Entry */}
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={onOpenChat}
+          style={[
+            styles.heroCard,
+            { backgroundColor: theme.accent },
+          ]}
+        >
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={styles.heroEyebrow}>
+              {messages.length > 1 ? "CONTINUE THREAD" : "NEW CONVERSATION"}
+            </Text>
+            <Text style={[styles.heroTitle, { fontFamily: serifFont }]}>
+              {messages.length > 1
+                ? "Pick up where you left off"
+                : "What's on your mind today?"}
+            </Text>
+            {lastMessage && (
+              <Text style={styles.heroPreview} numberOfLines={2}>
+                {lastMessage.content}
+              </Text>
+            )}
+          </View>
+          <View style={styles.heroArrow}>
+            <Text style={{ color: theme.accent, fontSize: 17, fontWeight: "700" }}>
+              →
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Mood Check-in Strip */}
+        <View style={{ gap: 10 }}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+              Check-in
+            </Text>
+            {selectedMoodOption && (
+              <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "500" }}>
+                Logged: {selectedMoodOption.label}
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.moodRow}>
+            {MOOD_OPTIONS.map((m) => {
+              const active = latestTodayMood?.mood === m.id;
+              return (
+                <TouchableOpacity
+                  key={m.id}
+                  activeOpacity={0.75}
+                  onPress={() => {
+                    onSelectMood(m.id, moodNote.trim() || undefined);
+                    setMoodNote("");
+                  }}
+                  style={[
+                    styles.moodChip,
+                    {
+                      backgroundColor: active ? theme.surface : "transparent",
+                      borderColor: active ? m.color : theme.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.moodDot, { backgroundColor: m.color }]} />
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: active ? "700" : "500",
+                      color: active ? theme.text : theme.muted,
+                    }}
+                    numberOfLines={1}
+                  >
+                    {m.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <TextInput
+            style={[
+              styles.noteInput,
+              {
+                backgroundColor: theme.surface,
+                color: theme.text,
+                borderColor: theme.border,
+              },
+            ]}
+            placeholder="Optional note before tapping a mood..."
+            placeholderTextColor={theme.muted}
+            value={moodNote}
+            onChangeText={setMoodNote}
+          />
+
+          {selectedMoodOption && (
+            <TouchableOpacity
+              activeOpacity={0.78}
+              onPress={() => onStartChatWithPrompt(selectedMoodOption.prompt)}
+              style={[
+                styles.inlineAction,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <Text style={{ color: theme.accent, fontWeight: "600", fontSize: 13.5 }}>
+                Talk about feeling {selectedMoodOption.label.toLowerCase()} →
+              </Text>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Conversation Starters */}
+        <View style={{ gap: 10 }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            Prompts
+          </Text>
+          <View style={styles.starterGrid}>
+            {STARTERS.map((s) => (
+              <TouchableOpacity
+                key={s.id}
+                activeOpacity={0.78}
+                onPress={() => onStartChatWithPrompt(s.prompt)}
+                style={[
+                  styles.starterCard,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.border,
+                    width: isCompact ? "100%" : isTablet ? "23.5%" : "48.3%",
+                  },
+                ]}
+              >
+                <Text style={[styles.starterTag, { color: theme.warm }]}>
+                  {s.tag.toUpperCase()}
+                </Text>
+                <Text style={[styles.starterTitle, { color: theme.text }]}>
+                  {s.title}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+
+        {/* Editorial Daily Reflection */}
+        <View
+          style={[
+            styles.reflectionBlock,
+            { borderLeftColor: theme.accent, backgroundColor: theme.surface },
+          ]}
+        >
+          <Text style={[styles.reflectionEyebrow, { color: theme.muted }]}>
+            DAILY REFLECTION
+          </Text>
+          <Text
+            style={[
+              styles.reflectionText,
+              { color: theme.text, fontFamily: serifFont },
+            ]}
+          >
+            “{dayPrompt}”
+          </Text>
+          <View style={styles.reflectionActions}>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => onStartChatWithPrompt(dayPrompt)}
+              style={styles.textActionBtn}
+            >
+              <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+                Write about this →
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={onOpenWellness}
+              style={styles.textActionBtn}
+            >
+              <Text style={{ color: theme.muted, fontWeight: "600", fontSize: 13.5 }}>
+                Breathing exercise
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerBlock: { gap: 6 },
+  modelBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  bannerBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  metaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  dateText: { fontSize: 11.5, fontWeight: "700", letterSpacing: 1.1 },
+  statusInline: { flexDirection: "row", alignItems: "center", gap: 6 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  statusLabel: { fontSize: 12, fontWeight: "500" },
+  greeting: { fontSize: 32, fontWeight: "700", letterSpacing: -0.6 },
+  heroCard: {
+    borderRadius: 20,
+    padding: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  heroEyebrow: {
+    color: "rgba(255,255,255,0.75)",
+    fontSize: 10.5,
+    fontWeight: "700",
+    letterSpacing: 1,
+  },
+  heroTitle: {
+    color: "#FFFFFF",
+    fontSize: 20,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  heroPreview: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  heroArrow: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#FFFFFF",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  sectionTitle: { fontSize: 15, fontWeight: "700", letterSpacing: -0.1 },
+  moodRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  moodChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingVertical: 10,
+    paddingHorizontal: 13,
+    borderRadius: 99,
+    borderWidth: 1,
+    minHeight: 42,
+  },
+  moodDot: { width: 8, height: 8, borderRadius: 4 },
+  noteInput: {
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    fontSize: 13.5,
+  },
+  inlineAction: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  starterGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  starterCard: {
+    width: "48.3%",
+    flexGrow: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 15,
+    gap: 6,
+    minHeight: 74,
+    justifyContent: "center",
+  },
+  starterTag: { fontSize: 10.5, fontWeight: "700", letterSpacing: 0.9 },
+  starterTitle: { fontSize: 15, fontWeight: "600", letterSpacing: -0.2 },
+  reflectionBlock: {
+    borderLeftWidth: 3,
+    borderRadius: 12,
+    paddingVertical: 16,
+    paddingHorizontal: 18,
+    gap: 10,
+  },
+  reflectionEyebrow: { fontSize: 10.5, fontWeight: "700", letterSpacing: 1 },
+  reflectionText: { fontSize: 16.5, lineHeight: 24 },
+  reflectionActions: {
+    flexDirection: "row",
+    gap: 18,
+    marginTop: 2,
+  },
+  textActionBtn: {
+    paddingVertical: 6,
+  },
+});
