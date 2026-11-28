@@ -8,33 +8,56 @@ type IconProps = {
 
 export function HomeIcon({ color, size = 22 }: IconProps) {
   const s = size;
+  const roofSide = s * 0.52;
+  const stroke = 2;
   return (
     <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
-      {/* Roof */}
+      {/* Symmetric pitched roof */}
       <View
         style={{
-          width: s * 0.56,
-          height: s * 0.56,
-          borderTopWidth: 2,
-          borderLeftWidth: 2,
+          position: "absolute",
+          top: s * 0.18,
+          width: roofSide,
+          height: roofSide,
+          borderTopWidth: stroke,
+          borderLeftWidth: stroke,
+          borderTopLeftRadius: 2,
           borderColor: color,
-          transform: [{ rotate: "45deg" }, { translateY: s * 0.14 }],
+          transform: [{ rotate: "45deg" }],
         }}
       />
-      {/* Base */}
+      {/* House walls aligned cleanly to roof eaves */}
       <View
         style={{
-          width: s * 0.64,
-          height: s * 0.36,
-          borderLeftWidth: 2,
-          borderRightWidth: 2,
-          borderBottomWidth: 2,
-          borderBottomLeftRadius: 2.5,
-          borderBottomRightRadius: 2.5,
+          position: "absolute",
+          bottom: s * 0.12,
+          width: s * 0.62,
+          height: s * 0.44,
+          borderLeftWidth: stroke,
+          borderRightWidth: stroke,
+          borderBottomWidth: stroke,
+          borderBottomLeftRadius: 3,
+          borderBottomRightRadius: 3,
           borderColor: color,
-          marginTop: -s * 0.16,
+          alignItems: "center",
+          justifyContent: "flex-end",
         }}
-      />
+      >
+        {/* Centered doorway */}
+        <View
+          style={{
+            width: s * 0.2,
+            height: s * 0.21,
+            borderTopWidth: 1.75,
+            borderLeftWidth: 1.75,
+            borderRightWidth: 1.75,
+            borderTopLeftRadius: 2,
+            borderTopRightRadius: 2,
+            borderColor: color,
+            marginBottom: -1,
+          }}
+        />
+      </View>
     </View>
   );
 }

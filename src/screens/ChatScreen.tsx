@@ -1,17 +1,19 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { AiEngineMode } from "../api";
-import { BreathingOrb } from "../components/Motion";
+import { BreathingOrb, ScalePressable } from "../components/Motion";
 import { TypingDots } from "../components/TypingDots";
 import { StoredMessage } from "../llm";
 import { AppTheme, serifFont } from "../theme";
@@ -21,11 +23,15 @@ function MessageBubble({
   item,
   theme,
   maxBubbleWidth,
+  isCompact,
+  isTablet,
   onOpenResource,
 }: {
   item: StoredMessage;
   theme: AppTheme;
   maxBubbleWidth: `${number}%`;
+  isCompact: boolean;
+  isTablet: boolean;
   onOpenResource: (contact: string) => void;
 }) {
   const slideAnim = useRef(new Animated.Value(10)).current;
@@ -72,6 +78,10 @@ function MessageBubble({
       <View
         style={[
           styles.bubble,
+          {
+            paddingHorizontal: isCompact ? 13 : isTablet ? 18 : 16,
+            paddingVertical: isCompact ? 10 : 12,
+          },
           isUser
             ? [styles.userBubble, { backgroundColor: theme.userBubble }]
             : item.isCrisis
@@ -94,9 +104,10 @@ function MessageBubble({
         <Text
           style={{
             color: isUser ? theme.userText : theme.text,
-            fontSize: 15.5,
-            lineHeight: 22.5,
+            fontSize: isCompact ? 14.5 : isTablet ? 16 : 15.5,
+            lineHeight: isCompact ? 21 : isTablet ? 24 : 22.5,
             letterSpacing: -0.1,
+            flexShrink: 1,
           }}
         >
           {item.content}
@@ -180,6 +191,33 @@ export function ChatScreen({
   onOpenResource: (contact: string) => void;
 }) {
   const listRef = useRef<FlatList<StoredMessage>>(null);
+  const { width, height } = useWindowDimensions();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const isCompact = width < 360;
+  const isTablet = width >= 600;
+  const isShort = height < 620 || isLandscape;
+  const dynamicInputMaxHeight = Math.min(120, Math.max(64, Math.floor(height * 0.16)));
+
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, () => {
+      setKeyboardOpen(true);
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardOpen(false);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    listRef.current?.scrollToEnd({ animated: true });
+  }, [messages.length, thinking]);
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.bg }}>
@@ -195,7 +233,7 @@ export function ChatScreen({
             styles.headerInner,
             {
               paddingHorizontal: horizontalPad,
-              paddingVertical: isLandscape ? 8 : 12,
+              paddingVertical: isShort ? 8 : 12,
               maxWidth,
             },
           ]}
@@ -204,15 +242,19 @@ export function ChatScreen({
             <BreathingOrb
               outerColor={theme.accentSoft}
               innerColor={theme.accent}
-              size={38}
-              coreSize={13}
+              size={isCompact || isShort ? 34 : 38}
+              coreSize={isCompact || isShort ? 11 : 13}
               active={thinking}
             />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={[
                   styles.headerTitle,
-                  { color: theme.text, fontFamily: serifFont },
+                  {
+                    color: theme.text,
+                    fontFamily: serifFont,
+                    fontSize: isCompact ? 17 : isTablet ? 21 : 19,
+                  },
                 ]}
                 numberOfLines={1}
               >
@@ -243,23 +285,27 @@ export function ChatScreen({
                       : modelStatus === "downloading"
                         ? `Downloading model ${downloadProgress}%`
                         : engineMode === "server"
-                          ? "Home Server"
+                          ? "Cloud AI"
                           : "On-Device"}
                 </Text>
               </View>
             </View>
           </View>
 
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: isCompact ? 5 : 7, flexShrink: 0 }}>
             <TouchableOpacity
               activeOpacity={0.7}
               style={[
                 styles.newThreadBtn,
-                { borderColor: theme.border, backgroundColor: theme.surface },
+                {
+                  borderColor: theme.border,
+                  backgroundColor: theme.surface,
+                  paddingHorizontal: isCompact ? 10 : 13,
+                },
               ]}
               onPress={onOpenHistory}
             >
-              <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
+              <Text style={{ fontSize: isCompact ? 12 : 13, fontWeight: "600", color: theme.text }}>
                 History
               </Text>
             </TouchableOpacity>
@@ -267,12 +313,16 @@ export function ChatScreen({
               activeOpacity={0.7}
               style={[
                 styles.newThreadBtn,
-                { borderColor: theme.border, backgroundColor: theme.surface },
+                {
+                  borderColor: theme.border,
+                  backgroundColor: theme.surface,
+                  paddingHorizontal: isCompact ? 10 : 13,
+                },
               ]}
               onPress={onClearChat}
               disabled={thinking}
             >
-              <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
+              <Text style={{ fontSize: isCompact ? 12 : 13, fontWeight: "600", color: theme.text }}>
                 New
               </Text>
             </TouchableOpacity>
@@ -283,17 +333,20 @@ export function ChatScreen({
       <KeyboardAvoidingView
         style={styles.chatShell}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 6 : 0}
       >
         <View style={[styles.responsiveColumn, { maxWidth }]}>
           <FlatList
             ref={listRef}
             data={messages}
             keyExtractor={(item) => item.id}
+            style={{ flex: 1 }}
             contentContainerStyle={{
               paddingHorizontal: horizontalPad,
-              paddingTop: 18,
-              paddingBottom: 20,
-              gap: 14,
+              paddingTop: isShort ? 12 : 18,
+              paddingBottom: isShort ? 12 : 20,
+              gap: isCompact ? 11 : 14,
+              flexGrow: 1,
             }}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
@@ -309,9 +362,11 @@ export function ChatScreen({
                     {
                       backgroundColor: theme.botBubble,
                       borderColor: theme.border,
-                      marginTop: 14,
+                      marginTop: isCompact ? 10 : 14,
                       alignSelf: "flex-start",
                       maxWidth: maxBubbleWidth,
+                      paddingHorizontal: isCompact ? 13 : isTablet ? 18 : 16,
+                      paddingVertical: isCompact ? 10 : 12,
                     },
                   ]}
                 >
@@ -321,8 +376,8 @@ export function ChatScreen({
                     <Text
                       style={{
                         color: theme.text,
-                        fontSize: 15.5,
-                        lineHeight: 22.5,
+                        fontSize: isCompact ? 14.5 : isTablet ? 16 : 15.5,
+                        lineHeight: isCompact ? 21 : isTablet ? 24 : 22.5,
                         letterSpacing: -0.1,
                       }}
                     >
@@ -337,6 +392,8 @@ export function ChatScreen({
                 item={item}
                 theme={theme}
                 maxBubbleWidth={maxBubbleWidth}
+                isCompact={isCompact}
+                isTablet={isTablet}
                 onOpenResource={onOpenResource}
               />
             )}
@@ -373,14 +430,22 @@ export function ChatScreen({
               styles.composerWrap,
               {
                 paddingHorizontal: horizontalPad,
-                paddingBottom: Platform.OS === "android" ? 12 : 8,
+                paddingBottom: keyboardOpen
+                  ? 8
+                  : Platform.OS === "android"
+                    ? 12
+                    : 8,
               },
             ]}
           >
             <View
               style={[
                 styles.inputBar,
-                { backgroundColor: theme.surface, borderColor: theme.border },
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  paddingLeft: isCompact ? 13 : 16,
+                },
               ]}
             >
               <TextInput
@@ -388,7 +453,8 @@ export function ChatScreen({
                   styles.input,
                   {
                     color: theme.text,
-                    maxHeight: isLandscape ? 72 : 110,
+                    fontSize: isCompact ? 14.5 : 15.5,
+                    maxHeight: dynamicInputMaxHeight,
                   },
                 ]}
                 placeholder="Write whatever's on your mind..."
@@ -397,11 +463,14 @@ export function ChatScreen({
                 onChangeText={onChangeInput}
                 multiline
               />
-              <TouchableOpacity
-                activeOpacity={0.8}
+              <ScalePressable
+                scaleTo={0.9}
                 style={[
                   styles.sendCircle,
                   {
+                    width: isCompact ? 36 : 40,
+                    height: isCompact ? 36 : 40,
+                    borderRadius: isCompact ? 18 : 20,
                     backgroundColor:
                       thinking || !input.trim() ? theme.surfaceAlt : theme.accent,
                   },
@@ -412,13 +481,13 @@ export function ChatScreen({
                 <Text
                   style={{
                     color: thinking || !input.trim() ? theme.muted : "#FFFFFF",
-                    fontSize: 17,
+                    fontSize: isCompact ? 15.5 : 17,
                     fontWeight: "700",
                   }}
                 >
                   ↑
                 </Text>
-              </TouchableOpacity>
+              </ScalePressable>
             </View>
           </View>
         </View>
@@ -446,18 +515,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  avatarCore: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
   },
   headerTitle: { fontSize: 19, fontWeight: "700", letterSpacing: -0.3 },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 1 },
