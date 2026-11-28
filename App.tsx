@@ -21,7 +21,6 @@ import {
   clearRemoteMoods,
   CompanionMemory,
   CompanionPersona,
-  DEFAULT_API_BASE,
   deleteCompanionMemory,
   deleteRemoteJournalEntry,
   fetchBackendInsights,
@@ -34,7 +33,6 @@ import {
   pushJournalEntries,
   saveAppPreferences,
   sendMessageToServer,
-  setBackendUrl,
   syncMoodsToBackend,
 } from "./src/api";
 import {
@@ -189,7 +187,6 @@ function AppRoot() {
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const userId = authSession?.user.id ?? deviceId;
   const localModelReady = modelStatus === "ready";
-  const [backendUrlState, setBackendUrlState] = useState(DEFAULT_API_BASE);
   const [engineMode, setEngineMode] = useState<AiEngineMode>("local");
   const effectiveEngineMode: AiEngineMode =
     engineMode === "local" && modelStatus === "ready" ? "local" : "server";
@@ -241,7 +238,6 @@ function AppRoot() {
       if (savedMoods.length > 0) setMoodEntries(savedMoods);
       if (savedMemories.length > 0) setMemories(savedMemories);
       if (savedJournal.length > 0) setJournalEntries(savedJournal);
-      setBackendUrlState(prefs.apiBase);
       setEngineMode(prefs.engineMode);
       setPersona(prefs.persona);
       setAuthChecked(true);
@@ -251,7 +247,6 @@ function AppRoot() {
       // 1. Background backend check & sync (non-blocking)
       checkBackendHealth().then((health) => {
         setBackendHealth(health);
-        if (health.resolvedUrl) setBackendUrlState(health.resolvedUrl);
         if (health.online) {
           flushSyncQueue(effectiveUserId);
           if (savedMoods.length > 0) syncMoodsToBackend(effectiveUserId, savedMoods);
@@ -471,16 +466,6 @@ function AppRoot() {
     setMemories(updated);
   };
 
-  const handleSaveBackendUrl = async (url: string) => {
-    const normalized = await setBackendUrl(url);
-    setBackendUrlState(normalized);
-  };
-
-  const handleTestBackend = async (url: string) => {
-    const health = await checkBackendHealth(url);
-    setBackendHealth(health);
-  };
-
   const handleChangeEngineMode = async (mode: AiEngineMode) => {
     setEngineMode(mode);
     await saveAppPreferences({ engineMode: mode });
@@ -669,8 +654,6 @@ function AppRoot() {
           theme={theme}
           horizontalPad={horizontalPad}
           isWide={isWide}
-          backendUrl={backendUrlState}
-          onSaveBackendUrl={handleSaveBackendUrl}
           onAuthenticated={handleAuthenticated}
           onContinueAsGuest={() => setGuestMode(true)}
         />
@@ -818,11 +801,8 @@ function AppRoot() {
             userId={userId}
             messageCount={messages.length}
             moodCount={moodEntries.length}
-            backendUrl={backendUrlState}
             backendHealth={backendHealth}
             syncing={syncing}
-            onSaveBackendUrl={handleSaveBackendUrl}
-            onTestBackend={handleTestBackend}
             onSyncNow={handleSyncNow}
             onClearChat={handleClearChat}
             onClearMoods={handleClearMoods}

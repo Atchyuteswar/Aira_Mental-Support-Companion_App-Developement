@@ -1,10 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import {
   Alert,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -58,11 +57,8 @@ export function SettingsScreen({
   userId,
   messageCount,
   moodCount,
-  backendUrl,
   backendHealth,
   syncing,
-  onSaveBackendUrl,
-  onTestBackend,
   onSyncNow,
   onClearChat,
   onClearMoods,
@@ -89,20 +85,12 @@ export function SettingsScreen({
   userId: string | null;
   messageCount: number;
   moodCount: number;
-  backendUrl: string;
   backendHealth: BackendHealth;
   syncing: boolean;
-  onSaveBackendUrl: (url: string) => void;
-  onTestBackend: (url: string) => void;
   onSyncNow: () => void;
   onClearChat: () => void;
   onClearMoods: () => void;
 }) {
-  const [urlDraft, setUrlDraft] = useState(backendUrl);
-
-  useEffect(() => {
-    setUrlDraft(backendUrl);
-  }, [backendUrl]);
 
   const confirmClearChat = () => {
     Alert.alert(
@@ -163,11 +151,18 @@ export function SettingsScreen({
           >
             {authUser ? (
               <View style={styles.listRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={{ color: theme.text, fontWeight: "700", fontSize: 15 }}
+                    numberOfLines={1}
+                  >
                     {authUser.display_name}
                   </Text>
-                  <Text style={{ color: theme.muted, fontSize: 12.5 }}>
+                  <Text
+                    style={{ color: theme.muted, fontSize: 12.5 }}
+                    numberOfLines={1}
+                    ellipsizeMode="middle"
+                  >
                     {authUser.email}
                   </Text>
                 </View>
@@ -326,9 +321,9 @@ export function SettingsScreen({
         <View style={styles.section}>
           <View style={styles.sectionHeaderRow}>
             <Text style={[styles.sectionLabel, { color: theme.muted }]}>
-              HOME SERVER & SYNC
+              SERVER & SYNC
             </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
               <View
                 style={[
                   styles.dot,
@@ -344,11 +339,11 @@ export function SettingsScreen({
                   color: backendHealth.online ? theme.success : theme.muted,
                   fontWeight: "600",
                   fontSize: 12,
+                  flexShrink: 1,
                 }}
+                numberOfLines={1}
               >
-                {backendHealth.online
-                  ? `Connected (${backendHealth.model ?? "ready"})`
-                  : "Offline"}
+                {backendHealth.online ? "Connected" : "Offline"}
               </Text>
             </View>
           </View>
@@ -360,65 +355,30 @@ export function SettingsScreen({
             ]}
           >
             <View style={styles.groupPadding}>
-              <Text style={{ color: theme.muted, fontSize: 12.5, marginBottom: 8 }}>
-                FastAPI server address on your LAN or Tailscale
+              <Text
+                style={{ color: theme.muted, fontSize: 13, lineHeight: 18, marginBottom: 12 }}
+                numberOfLines={2}
+              >
+                {backendHealth.online
+                  ? `Encrypted sync active${backendHealth.model ? ` · ${backendHealth.model}` : ""}`
+                  : "Server unreachable right now. Local data will sync automatically once online."}
               </Text>
-              <TextInput
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={onSyncNow}
+                disabled={syncing}
                 style={[
-                  styles.urlInput,
+                  styles.smallBtn,
                   {
-                    backgroundColor: theme.bg,
-                    color: theme.text,
-                    borderColor: theme.border,
+                    backgroundColor: theme.accent,
+                    opacity: syncing ? 0.6 : 1,
                   },
                 ]}
-                value={urlDraft}
-                onChangeText={setUrlDraft}
-                placeholder="http://192.168.0.6:8000"
-                placeholderTextColor={theme.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-                <TouchableOpacity
-                  activeOpacity={0.78}
-                  onPress={() => {
-                    onSaveBackendUrl(urlDraft);
-                    onTestBackend(urlDraft);
-                  }}
-                  style={[
-                    styles.smallBtn,
-                    {
-                      flex: 1,
-                      backgroundColor: theme.bg,
-                      borderColor: theme.border,
-                      borderWidth: 1,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: theme.text, fontWeight: "600", fontSize: 13.5 }}>
-                    Save & Test
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={onSyncNow}
-                  disabled={syncing}
-                  style={[
-                    styles.smallBtn,
-                    {
-                      flex: 1,
-                      backgroundColor: theme.accent,
-                      opacity: syncing ? 0.6 : 1,
-                    },
-                  ]}
-                >
-                  <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13.5 }}>
-                    {syncing ? "Syncing..." : "Sync Now"}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+              >
+                <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 13.5 }}>
+                  {syncing ? "Syncing..." : "Sync Now"}
+                </Text>
+              </TouchableOpacity>
             </View>
           </View>
         </View>
@@ -577,7 +537,7 @@ export function SettingsScreen({
               onPress={confirmClearChat}
               style={styles.listRow}
             >
-              <View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14.5 }}>
                   Clear Chat History
                 </Text>
@@ -604,7 +564,7 @@ export function SettingsScreen({
                 { borderTopWidth: 1, borderTopColor: theme.border },
               ]}
             >
-              <View>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14.5 }}>
                   Clear Mood Check-ins
                 </Text>
@@ -637,6 +597,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 10,
   },
   sectionLabel: {
     fontSize: 11,
@@ -684,6 +645,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 13,
     minHeight: 48,

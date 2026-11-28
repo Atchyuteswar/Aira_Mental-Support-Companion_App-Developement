@@ -194,12 +194,13 @@ export function ChatScreen({
             <View style={[styles.avatar, { backgroundColor: theme.accentSoft }]}>
               <View style={[styles.avatarCore, { backgroundColor: theme.accent }]} />
             </View>
-            <View>
+            <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={[
                   styles.headerTitle,
                   { color: theme.text, fontFamily: serifFont },
                 ]}
+                numberOfLines={1}
               >
                 Companion
               </Text>
@@ -217,7 +218,10 @@ export function ChatScreen({
                     },
                   ]}
                 />
-                <Text style={[styles.statusLabel, { color: theme.muted }]}>
+                <Text
+                  style={[styles.statusLabel, { color: theme.muted, flexShrink: 1 }]}
+                  numberOfLines={1}
+                >
                   {modelStatus === "verifying"
                     ? "Verifying local model..."
                     : modelStatus === "loading"
@@ -406,8 +410,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 10,
   },
-  headerLeft: { flexDirection: "row", alignItems: "center", gap: 11 },
+  headerLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+  },
   avatar: {
     width: 36,
     height: 36,

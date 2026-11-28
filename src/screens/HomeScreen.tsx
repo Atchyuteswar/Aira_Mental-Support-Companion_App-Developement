@@ -434,8 +434,10 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 6,
   },
   dateText: { fontSize: 11.5, fontWeight: "700", letterSpacing: 1.1 },
   statusInline: { flexDirection: "row", alignItems: "center", gap: 6 },
@@ -537,7 +539,8 @@ const styles = StyleSheet.create({
   reflectionText: { fontSize: 16.5, lineHeight: 24 },
   reflectionActions: {
     flexDirection: "row",
-    gap: 18,
+    flexWrap: "wrap",
+    gap: 16,
     marginTop: 2,
   },
   textActionBtn: {

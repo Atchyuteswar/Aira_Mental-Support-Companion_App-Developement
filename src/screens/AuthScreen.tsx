@@ -17,16 +17,12 @@ export function AuthScreen({
   theme,
   horizontalPad,
   isWide,
-  backendUrl,
-  onSaveBackendUrl,
   onAuthenticated,
   onContinueAsGuest,
 }: {
   theme: AppTheme;
   horizontalPad: number;
   isWide: boolean;
-  backendUrl: string;
-  onSaveBackendUrl: (url: string) => Promise<void>;
   onAuthenticated: (session: AuthSession) => void;
   onContinueAsGuest: () => void;
 }) {
@@ -34,8 +30,6 @@ export function AuthScreen({
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [serverDraft, setServerDraft] = useState(backendUrl);
-  const [showServer, setShowServer] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,9 +41,6 @@ export function AuthScreen({
     }
     setSubmitting(true);
     try {
-      if (serverDraft.trim() && serverDraft.trim() !== backendUrl) {
-        await onSaveBackendUrl(serverDraft.trim());
-      }
       const session =
         mode === "register"
           ? await registerAccount(email, password, displayName)
@@ -210,35 +201,6 @@ export function AuthScreen({
                   : "Create Account"}
             </Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={() => setShowServer((v) => !v)}
-            style={{ alignItems: "center", paddingTop: 4 }}
-          >
-            <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
-              {showServer ? "Hide server address" : "Change server address"}
-            </Text>
-          </TouchableOpacity>
-
-          {showServer && (
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: theme.bg,
-                  color: theme.text,
-                  borderColor: theme.border,
-                },
-              ]}
-              placeholder="http://192.168.0.6:8000"
-              placeholderTextColor={theme.muted}
-              value={serverDraft}
-              onChangeText={setServerDraft}
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          )}
 
           <TouchableOpacity
             activeOpacity={0.75}

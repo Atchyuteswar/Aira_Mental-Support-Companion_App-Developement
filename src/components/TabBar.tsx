@@ -1,5 +1,12 @@
 import React from "react";
-import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  Platform,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { AppTheme, serifFont } from "../theme";
 import {
   ChatIcon,
@@ -12,29 +19,29 @@ import {
 
 export type TabId = "home" | "chat" | "journal" | "history" | "wellness" | "settings";
 
-const TABS: { id: TabId; label: string }[] = [
-  { id: "home", label: "Today" },
-  { id: "chat", label: "Chat" },
-  { id: "journal", label: "Journal" },
-  { id: "history", label: "History" },
-  { id: "wellness", label: "Calm" },
-  { id: "settings", label: "Settings" },
+const TABS: { id: TabId; label: string; shortLabel: string }[] = [
+  { id: "home", label: "Today", shortLabel: "Today" },
+  { id: "chat", label: "Chat", shortLabel: "Chat" },
+  { id: "journal", label: "Journal", shortLabel: "Notes" },
+  { id: "history", label: "History", shortLabel: "Past" },
+  { id: "wellness", label: "Calm", shortLabel: "Calm" },
+  { id: "settings", label: "Settings", shortLabel: "More" },
 ];
 
-function renderTabIcon(id: TabId, color: string) {
+function renderTabIcon(id: TabId, color: string, size: number) {
   switch (id) {
     case "home":
-      return <HomeIcon color={color} size={19} />;
+      return <HomeIcon color={color} size={size} />;
     case "chat":
-      return <ChatIcon color={color} size={19} />;
+      return <ChatIcon color={color} size={size} />;
     case "journal":
-      return <JournalIcon color={color} size={19} />;
+      return <JournalIcon color={color} size={size} />;
     case "history":
-      return <HistoryIcon color={color} size={19} />;
+      return <HistoryIcon color={color} size={size} />;
     case "wellness":
-      return <WellnessIcon color={color} size={19} />;
+      return <WellnessIcon color={color} size={size} />;
     case "settings":
-      return <SettingsIcon color={color} size={19} />;
+      return <SettingsIcon color={color} size={size} />;
   }
 }
 
@@ -55,13 +62,18 @@ export function TabBar({
   expandedRail?: boolean;
   compactVertical?: boolean;
 }) {
+  const { width } = useWindowDimensions();
+  const isNarrow = width < 380;
+  const isVeryNarrow = width < 340;
+  const iconSize = compactVertical ? 17 : isNarrow ? 17 : 19;
+
   if (variant === "rail") {
     return (
       <View
         style={[
           styles.railOuter,
           {
-            width: expandedRail ? 200 : 78,
+            width: expandedRail ? 204 : 78,
             backgroundColor: theme.surface,
             borderRightColor: theme.border,
           },
@@ -95,7 +107,7 @@ export function TabBar({
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
               >
-                {renderTabIcon(tab.id, color)}
+                {renderTabIcon(tab.id, color, 19)}
                 {expandedRail && (
                   <Text
                     style={{
@@ -103,6 +115,7 @@ export function TabBar({
                       fontWeight: active ? "700" : "500",
                       color,
                     }}
+                    numberOfLines={1}
                   >
                     {tab.label}
                   </Text>
@@ -122,8 +135,13 @@ export function TabBar({
         {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
-          paddingTop: compactVertical ? 4 : 8,
-          paddingBottom: compactVertical ? 4 : Platform.OS === "android" ? 10 : 6,
+          paddingTop: compactVertical ? 6 : 8,
+          paddingBottom: compactVertical
+            ? 6
+            : Platform.OS === "android"
+              ? 20
+              : 10,
+          paddingHorizontal: isNarrow ? 4 : 8,
         },
       ]}
     >
@@ -131,32 +149,46 @@ export function TabBar({
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
           const color = active ? theme.accent : theme.muted;
+          const label = isVeryNarrow ? tab.shortLabel : tab.label;
+
           return (
             <TouchableOpacity
               key={tab.id}
-              activeOpacity={0.7}
+              activeOpacity={0.72}
               onPress={() => onSelectTab(tab.id)}
-              style={[styles.tabBtn, compactVertical && { minHeight: 40 }]}
+              style={[
+                styles.tabBtn,
+                compactVertical && { minHeight: 40, gap: 2 },
+              ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
+              accessibilityLabel={tab.label}
             >
-              {renderTabIcon(tab.id, color)}
-              <Text
-                style={{
-                  fontSize: 10.5,
-                  fontWeight: active ? "700" : "500",
-                  color,
-                }}
-                numberOfLines={1}
-              >
-                {tab.label}
-              </Text>
               <View
                 style={[
-                  styles.activeBar,
-                  { backgroundColor: active ? theme.accent : "transparent" },
+                  styles.iconPill,
+                  {
+                    width: isNarrow ? 38 : 46,
+                    height: compactVertical ? 24 : 28,
+                    backgroundColor: active ? theme.accentSoft : "transparent",
+                  },
                 ]}
-              />
+              >
+                {renderTabIcon(tab.id, color, iconSize)}
+              </View>
+              {!compactVertical && (
+                <Text
+                  style={{
+                    fontSize: isNarrow ? 9.5 : 10.5,
+                    fontWeight: active ? "700" : "500",
+                    color,
+                  }}
+                  numberOfLines={1}
+                  ellipsizeMode="clip"
+                >
+                  {label}
+                </Text>
+              )}
             </TouchableOpacity>
           );
         })}
@@ -170,25 +202,25 @@ const styles = StyleSheet.create({
     width: "100%",
     alignItems: "center",
     borderTopWidth: 1,
-    paddingHorizontal: 8,
   },
   inner: {
     width: "100%",
     flexDirection: "row",
-    justifyContent: "space-around",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   tabBtn: {
     flex: 1,
+    minWidth: 0,
     minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: 3,
   },
-  activeBar: {
-    width: 16,
-    height: 2,
-    borderRadius: 1,
-    marginTop: 1,
+  iconPill: {
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
   },
   railOuter: {
     borderRightWidth: 1,

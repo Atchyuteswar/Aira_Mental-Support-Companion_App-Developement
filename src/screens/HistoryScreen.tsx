@@ -317,8 +317,10 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
     paddingHorizontal: 2,
   },
   sectionTitle: { fontSize: 15, fontWeight: "700", letterSpacing: -0.1 },
@@ -343,6 +345,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
   },
   badge: { fontSize: 10.5, fontWeight: "800", letterSpacing: 0.9 },
   sessionTitle: { fontSize: 15.5, fontWeight: "700", letterSpacing: -0.2 },

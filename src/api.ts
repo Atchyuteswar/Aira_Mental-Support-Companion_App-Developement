@@ -9,18 +9,9 @@ import { CRISIS_FALLBACK, isCrisisMessage } from "./safety";
 const CONFIG_PATH = `${FileSystem.documentDirectory}backend_config.json`;
 const MEMORIES_PATH = `${FileSystem.documentDirectory}companion_memories.json`;
 
-// Default to localhost on web, LAN IP on physical devices
+// Fixed production Render backend (no trailing slash)
 export const DEFAULT_API_BASE =
-  Platform.OS === "web" ? "http://127.0.0.1:8000" : "http://192.168.0.6:8000";
-
-const LOCAL_CANDIDATES =
-  Platform.OS === "web"
-    ? ["http://127.0.0.1:8000", "http://localhost:8000"]
-    : [
-        "http://192.168.0.6:8000",
-        "http://10.0.2.2:8000",
-        "http://127.0.0.1:8000",
-      ];
+  "https://aira-mental-support-companion-app.onrender.com";
 
 export type AiEngineMode = "local" | "server";
 export type CompanionPersona = "warm" | "direct" | "coach";
@@ -102,13 +93,7 @@ export async function saveAppPreferences(
 }
 
 export async function getBackendUrl(): Promise<string> {
-  const prefs = await loadAppPreferences();
-  return prefs.apiBase;
-}
-
-export async function setBackendUrl(url: string): Promise<string> {
-  const prefs = await saveAppPreferences({ apiBase: url });
-  return prefs.apiBase;
+  return DEFAULT_API_BASE;
 }
 
 async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
@@ -238,7 +223,8 @@ export async function getModelDownloadRequest(version = "v1"): Promise<{
 
 async function probeHealthUrl(url: string): Promise<BackendHealth> {
   try {
-    const resp = await fetchWithTimeout(`${normalizeBaseUrl(url)}/`, {}, 2500);
+    // Allow slightly longer timeout for Render free-tier cold start wake-up
+    const resp = await fetchWithTimeout(`${normalizeBaseUrl(url)}/`, {}, 8000);
     if (!resp.ok) return { online: false };
     const data = await resp.json();
     if (data?.status !== "ok") return { online: false };
@@ -254,25 +240,8 @@ async function probeHealthUrl(url: string): Promise<BackendHealth> {
   }
 }
 
-export async function checkBackendHealth(
-  customUrl?: string,
-): Promise<BackendHealth> {
-  const primary = customUrl ? normalizeBaseUrl(customUrl) : await getBackendUrl();
-  const primaryResult = await probeHealthUrl(primary);
-  if (primaryResult.online) return primaryResult;
-
-  // If primary failed and no custom override was forced, probe local fallbacks
-  if (!customUrl) {
-    for (const candidate of LOCAL_CANDIDATES) {
-      if (candidate === primary) continue;
-      const res = await probeHealthUrl(candidate);
-      if (res.online) {
-        await setBackendUrl(candidate);
-        return res;
-      }
-    }
-  }
-  return { online: false };
+export async function checkBackendHealth(): Promise<BackendHealth> {
+  return probeHealthUrl(DEFAULT_API_BASE);
 }
 
 export async function sendMessageToServer(
