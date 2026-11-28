@@ -160,7 +160,7 @@ export function WellnessScreen({
             Calm & Insights
           </Text>
           <Text style={[styles.pageSub, { color: theme.muted }]}>
-            Breathing, mood history, and what your companion remembers.
+            Breathing, mood history, and what Aira remembers.
           </Text>
         </View>
 
@@ -345,7 +345,7 @@ export function WellnessScreen({
             </Text>
           </View>
           <Text style={{ color: theme.muted, fontSize: 13, lineHeight: 18.5 }}>
-            Facts, goals, or preferences your companion keeps in mind across every conversation.
+            Facts, goals, or preferences Aira keeps in mind across every conversation.
           </Text>
 
           <View style={styles.catRow}>

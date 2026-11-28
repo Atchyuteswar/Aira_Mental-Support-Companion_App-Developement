@@ -80,7 +80,18 @@ export function AuthScreen({
           </View>
 
           <Text style={[styles.title, { color: theme.text, fontFamily: serifFont }]}>
-            Companion
+            Aira
+          </Text>
+          <Text
+            style={{
+              color: theme.accent,
+              fontSize: 12.5,
+              fontWeight: "600",
+              letterSpacing: 0.4,
+              marginTop: -4,
+            }}
+          >
+            Mental Support Companion
           </Text>
           <Text style={[styles.subtitle, { color: theme.muted }]}>
             {mode === "login"

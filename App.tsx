@@ -835,49 +835,4 @@ function AppRoot() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  center: { flex: 1, justifyContent: "center", alignItems: "center" },
-  logoOrb: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  logoCore: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-  },
-  setupScroll: {
-    flexGrow: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 24,
-  },
-  setupCard: {
-    width: "100%",
-    padding: 26,
-    borderRadius: 32,
-    borderWidth: 1,
-    gap: 12,
-  },
-  title: { fontSize: 24, fontWeight: "700", letterSpacing: -0.4, marginTop: 4 },
-  subtitle: { fontSize: 14.5, lineHeight: 21 },
-  tokenInput: {
-    padding: 15,
-    borderRadius: 18,
-    borderWidth: 1,
-    fontSize: 14.5,
-    marginTop: 8,
-  },
-  primaryBtn: {
-    padding: 16,
-    borderRadius: 22,
-    alignItems: "center",
-    marginTop: 6,
-  },
-  primaryBtnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15.5 },
-  progressTrack: { height: 10, borderRadius: 99, overflow: "hidden" },
-  progressFill: { height: "100%", borderRadius: 99 },
-  progressText: { textAlign: "center", marginTop: 10, fontSize: 13.5, fontWeight: "500" },
 });

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "companion-mobile",
+    "name": "Aira",
     "slug": "companion-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -20,6 +20,8 @@
       "package": "com.kazexyt.companionmobile"
     },
     "web": {
+      "name": "Aira - Mental Support Companion",
+      "shortName": "Aira",
       "favicon": "./assets/favicon.png"
     },
     "plugins": [

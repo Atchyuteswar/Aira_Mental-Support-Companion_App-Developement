@@ -239,7 +239,7 @@ export function SettingsScreen({
         {/* AI Engine & Tone */}
         <View style={styles.section}>
           <Text style={[styles.sectionLabel, { color: theme.muted }]}>
-            COMPANION AI
+            AIRA AI
           </Text>
           <View
             style={[
@@ -584,6 +584,18 @@ export function SettingsScreen({
             </TouchableOpacity>
           </View>
         </View>
+
+        <Text
+          style={{
+            color: theme.muted,
+            fontSize: 12,
+            textAlign: "center",
+            paddingTop: 6,
+            paddingBottom: 8,
+          }}
+        >
+          Aira — Mental Support Companion · v1.0.0
+        </Text>
       </View>
     </ScrollView>
   );
@@ -626,13 +638,6 @@ const styles = StyleSheet.create({
   },
   groupPadding: {
     padding: 15,
-  },
-  urlInput: {
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    fontSize: 13.5,
   },
   smallBtn: {
     paddingVertical: 11,

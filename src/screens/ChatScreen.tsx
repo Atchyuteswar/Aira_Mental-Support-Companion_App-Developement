@@ -204,7 +204,7 @@ export function ChatScreen({
                 ]}
                 numberOfLines={1}
               >
-                Companion
+                Aira
               </Text>
               <View style={styles.statusRow}>
                 <View

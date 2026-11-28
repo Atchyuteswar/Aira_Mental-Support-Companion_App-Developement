@@ -80,7 +80,7 @@ export function TabBar({
           </View>
           {expandedRail && (
             <Text style={[styles.brandText, { color: theme.text, fontFamily: serifFont }]}>
-              Companion
+              Aira
             </Text>
           )}
         </View>
