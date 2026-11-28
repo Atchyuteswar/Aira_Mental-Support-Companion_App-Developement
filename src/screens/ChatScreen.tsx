@@ -150,6 +150,7 @@ export function ChatScreen({
   streamingText,
   onSend,
   onClearChat,
+  onOpenHistory,
   onOpenResource,
 }: {
   theme: AppTheme;
@@ -167,6 +168,7 @@ export function ChatScreen({
   streamingText: string;
   onSend: () => void;
   onClearChat: () => void;
+  onOpenHistory: () => void;
   onOpenResource: (contact: string) => void;
 }) {
   const listRef = useRef<FlatList<StoredMessage>>(null);
@@ -236,19 +238,33 @@ export function ChatScreen({
             </View>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.7}
-            style={[
-              styles.newThreadBtn,
-              { borderColor: theme.border, backgroundColor: theme.surface },
-            ]}
-            onPress={onClearChat}
-            disabled={thinking}
-          >
-            <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
-              New Thread
-            </Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              style={[
+                styles.newThreadBtn,
+                { borderColor: theme.border, backgroundColor: theme.surface },
+              ]}
+              onPress={onOpenHistory}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
+                History
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              style={[
+                styles.newThreadBtn,
+                { borderColor: theme.border, backgroundColor: theme.surface },
+              ]}
+              onPress={onClearChat}
+              disabled={thinking}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "600", color: theme.text }}>
+                New
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </View>
 

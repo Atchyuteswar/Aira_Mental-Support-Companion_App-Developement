@@ -148,6 +148,15 @@ export function HistoryScreen({
           <View style={{ gap: 16, marginBottom: 4 }}>
             <View style={styles.headerRow}>
               <View style={{ flex: 1, gap: 4 }}>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={onOpenCurrentChat}
+                  style={{ alignSelf: "flex-start", paddingVertical: 4 }}
+                >
+                  <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+                    ← Back to Chat
+                  </Text>
+                </TouchableOpacity>
                 <Text
                   style={[
                     styles.pageTitle,

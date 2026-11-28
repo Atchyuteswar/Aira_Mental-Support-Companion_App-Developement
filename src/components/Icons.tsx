@@ -6,7 +6,7 @@ type IconProps = {
   size?: number;
 };
 
-export function HomeIcon({ color, size = 20 }: IconProps) {
+export function HomeIcon({ color, size = 22 }: IconProps) {
   const s = size;
   return (
     <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
@@ -15,8 +15,8 @@ export function HomeIcon({ color, size = 20 }: IconProps) {
         style={{
           width: s * 0.56,
           height: s * 0.56,
-          borderTopWidth: 1.75,
-          borderLeftWidth: 1.75,
+          borderTopWidth: 2,
+          borderLeftWidth: 2,
           borderColor: color,
           transform: [{ rotate: "45deg" }, { translateY: s * 0.14 }],
         }}
@@ -26,11 +26,11 @@ export function HomeIcon({ color, size = 20 }: IconProps) {
         style={{
           width: s * 0.64,
           height: s * 0.36,
-          borderLeftWidth: 1.75,
-          borderRightWidth: 1.75,
-          borderBottomWidth: 1.75,
-          borderBottomLeftRadius: 2,
-          borderBottomRightRadius: 2,
+          borderLeftWidth: 2,
+          borderRightWidth: 2,
+          borderBottomWidth: 2,
+          borderBottomLeftRadius: 2.5,
+          borderBottomRightRadius: 2.5,
           borderColor: color,
           marginTop: -s * 0.16,
         }}
@@ -39,26 +39,26 @@ export function HomeIcon({ color, size = 20 }: IconProps) {
   );
 }
 
-export function ChatIcon({ color, size = 20 }: IconProps) {
+export function ChatIcon({ color, size = 22 }: IconProps) {
   const s = size;
   return (
     <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
       <View
         style={{
-          width: s * 0.78,
-          height: s * 0.66,
-          borderWidth: 1.75,
+          width: s * 0.8,
+          height: s * 0.68,
+          borderWidth: 2,
           borderColor: color,
           borderRadius: 6,
           borderBottomLeftRadius: 2,
           justifyContent: "center",
           alignItems: "center",
           flexDirection: "row",
-          gap: 2.5,
+          gap: 3,
         }}
       >
-        <View style={{ width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: color }} />
-        <View style={{ width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: color }} />
+        <View style={{ width: 3, height: 3, borderRadius: 2, backgroundColor: color }} />
+        <View style={{ width: 3, height: 3, borderRadius: 2, backgroundColor: color }} />
       </View>
     </View>
   );
@@ -100,16 +100,16 @@ export function HistoryIcon({ color, size = 20 }: IconProps) {
   );
 }
 
-export function WellnessIcon({ color, size = 20 }: IconProps) {
+export function WellnessIcon({ color, size = 22 }: IconProps) {
   const s = size;
   return (
     <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
       <View
         style={{
-          width: s * 0.78,
-          height: s * 0.78,
-          borderRadius: s * 0.39,
-          borderWidth: 1.75,
+          width: s * 0.8,
+          height: s * 0.8,
+          borderRadius: s * 0.4,
+          borderWidth: 2,
           borderColor: color,
           alignItems: "center",
           justifyContent: "center",
@@ -120,7 +120,7 @@ export function WellnessIcon({ color, size = 20 }: IconProps) {
             width: s * 0.34,
             height: s * 0.34,
             borderRadius: s * 0.17,
-            borderWidth: 1.75,
+            borderWidth: 2,
             borderColor: color,
           }}
         />
@@ -129,7 +129,7 @@ export function WellnessIcon({ color, size = 20 }: IconProps) {
   );
 }
 
-export function SettingsIcon({ color, size = 20 }: IconProps) {
+export function SettingsIcon({ color, size = 22 }: IconProps) {
   const s = size;
   return (
     <View
@@ -137,37 +137,37 @@ export function SettingsIcon({ color, size = 20 }: IconProps) {
         width: s,
         height: s,
         justifyContent: "center",
-        gap: 4.5,
+        gap: 5,
         paddingHorizontal: 2,
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <View style={{ flex: 1, height: 1.75, backgroundColor: color }} />
+        <View style={{ flex: 1, height: 2, backgroundColor: color }} />
         <View
           style={{
-            width: 5,
-            height: 5,
-            borderRadius: 2.5,
-            borderWidth: 1.5,
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            borderWidth: 1.8,
             borderColor: color,
             marginHorizontal: 1,
           }}
         />
-        <View style={{ width: 3, height: 1.75, backgroundColor: color }} />
+        <View style={{ width: 3.5, height: 2, backgroundColor: color }} />
       </View>
       <View style={{ flexDirection: "row", alignItems: "center" }}>
-        <View style={{ width: 3, height: 1.75, backgroundColor: color }} />
+        <View style={{ width: 3.5, height: 2, backgroundColor: color }} />
         <View
           style={{
-            width: 5,
-            height: 5,
-            borderRadius: 2.5,
-            borderWidth: 1.5,
+            width: 6,
+            height: 6,
+            borderRadius: 3,
+            borderWidth: 1.8,
             borderColor: color,
             marginHorizontal: 1,
           }}
         />
-        <View style={{ flex: 1, height: 1.75, backgroundColor: color }} />
+        <View style={{ flex: 1, height: 2, backgroundColor: color }} />
       </View>
     </View>
   );
@@ -203,32 +203,32 @@ export function SearchIcon({ color, size = 16 }: IconProps) {
   );
 }
 
-export function JournalIcon({ color, size = 20 }: IconProps) {
+export function JournalIcon({ color, size = 22 }: IconProps) {
   const s = size;
   return (
     <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
       <View
         style={{
-          width: s * 0.66,
-          height: s * 0.8,
-          borderWidth: 1.75,
+          width: s * 0.68,
+          height: s * 0.82,
+          borderWidth: 2,
           borderColor: color,
-          borderRadius: 3,
+          borderRadius: 3.5,
           justifyContent: "center",
-          paddingLeft: s * 0.16,
-          gap: 3,
+          paddingLeft: s * 0.17,
+          gap: 3.5,
         }}
       >
-        <View style={{ width: s * 0.28, height: 1.5, backgroundColor: color }} />
-        <View style={{ width: s * 0.2, height: 1.5, backgroundColor: color }} />
+        <View style={{ width: s * 0.3, height: 1.8, backgroundColor: color }} />
+        <View style={{ width: s * 0.22, height: 1.8, backgroundColor: color }} />
       </View>
       <View
         style={{
           position: "absolute",
-          left: s * 0.17 + 3,
-          top: s * 0.1,
-          width: 1.5,
-          height: s * 0.8,
+          left: s * 0.16 + 3.5,
+          top: s * 0.09,
+          width: 1.8,
+          height: s * 0.82,
           backgroundColor: color,
         }}
       />

@@ -10,22 +10,20 @@ import {
 import { AppTheme, serifFont } from "../theme";
 import {
   ChatIcon,
-  HistoryIcon,
   HomeIcon,
   JournalIcon,
   SettingsIcon,
   WellnessIcon,
 } from "./Icons";
 
-export type TabId = "home" | "chat" | "journal" | "history" | "wellness" | "settings";
+export type TabId = "home" | "chat" | "journal" | "wellness" | "settings";
 
-const TABS: { id: TabId; label: string; shortLabel: string }[] = [
-  { id: "home", label: "Today", shortLabel: "Today" },
-  { id: "chat", label: "Chat", shortLabel: "Chat" },
-  { id: "journal", label: "Journal", shortLabel: "Notes" },
-  { id: "history", label: "History", shortLabel: "Past" },
-  { id: "wellness", label: "Calm", shortLabel: "Calm" },
-  { id: "settings", label: "Settings", shortLabel: "More" },
+const TABS: { id: TabId; label: string }[] = [
+  { id: "home", label: "Today" },
+  { id: "chat", label: "Chat" },
+  { id: "journal", label: "Journal" },
+  { id: "wellness", label: "Calm" },
+  { id: "settings", label: "Settings" },
 ];
 
 function renderTabIcon(id: TabId, color: string, size: number) {
@@ -36,8 +34,6 @@ function renderTabIcon(id: TabId, color: string, size: number) {
       return <ChatIcon color={color} size={size} />;
     case "journal":
       return <JournalIcon color={color} size={size} />;
-    case "history":
-      return <HistoryIcon color={color} size={size} />;
     case "wellness":
       return <WellnessIcon color={color} size={size} />;
     case "settings":
@@ -63,9 +59,8 @@ export function TabBar({
   compactVertical?: boolean;
 }) {
   const { width } = useWindowDimensions();
-  const isNarrow = width < 380;
-  const isVeryNarrow = width < 340;
-  const iconSize = compactVertical ? 17 : isNarrow ? 17 : 19;
+  const isNarrow = width < 360;
+  const iconSize = compactVertical ? 20 : isNarrow ? 21 : 23;
 
   if (variant === "rail") {
     return (
@@ -73,7 +68,7 @@ export function TabBar({
         style={[
           styles.railOuter,
           {
-            width: expandedRail ? 204 : 78,
+            width: expandedRail ? 204 : 80,
             backgroundColor: theme.surface,
             borderRightColor: theme.border,
           },
@@ -107,7 +102,7 @@ export function TabBar({
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
               >
-                {renderTabIcon(tab.id, color, 19)}
+                {renderTabIcon(tab.id, color, 22)}
                 {expandedRail && (
                   <Text
                     style={{
@@ -135,13 +130,13 @@ export function TabBar({
         {
           backgroundColor: theme.surface,
           borderTopColor: theme.border,
-          paddingTop: compactVertical ? 6 : 8,
+          paddingTop: compactVertical ? 6 : 10,
           paddingBottom: compactVertical
             ? 6
             : Platform.OS === "android"
               ? 20
-              : 10,
-          paddingHorizontal: isNarrow ? 4 : 8,
+              : 12,
+          paddingHorizontal: isNarrow ? 6 : 10,
         },
       ]}
     >
@@ -149,16 +144,16 @@ export function TabBar({
         {TABS.map((tab) => {
           const active = activeTab === tab.id;
           const color = active ? theme.accent : theme.muted;
-          const label = isVeryNarrow ? tab.shortLabel : tab.label;
 
           return (
             <TouchableOpacity
               key={tab.id}
-              activeOpacity={0.72}
+              activeOpacity={0.7}
               onPress={() => onSelectTab(tab.id)}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
               style={[
                 styles.tabBtn,
-                compactVertical && { minHeight: 40, gap: 2 },
+                compactVertical && { minHeight: 44, gap: 2 },
               ]}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
@@ -168,8 +163,8 @@ export function TabBar({
                 style={[
                   styles.iconPill,
                   {
-                    width: isNarrow ? 38 : 46,
-                    height: compactVertical ? 24 : 28,
+                    width: isNarrow ? 48 : 56,
+                    height: compactVertical ? 28 : 34,
                     backgroundColor: active ? theme.accentSoft : "transparent",
                   },
                 ]}
@@ -179,14 +174,13 @@ export function TabBar({
               {!compactVertical && (
                 <Text
                   style={{
-                    fontSize: isNarrow ? 9.5 : 10.5,
+                    fontSize: isNarrow ? 10.5 : 11.5,
                     fontWeight: active ? "700" : "500",
                     color,
                   }}
                   numberOfLines={1}
-                  ellipsizeMode="clip"
                 >
-                  {label}
+                  {tab.label}
                 </Text>
               )}
             </TouchableOpacity>
@@ -212,13 +206,13 @@ const styles = StyleSheet.create({
   tabBtn: {
     flex: 1,
     minWidth: 0,
-    minHeight: 48,
+    minHeight: 56,
     alignItems: "center",
     justifyContent: "center",
-    gap: 3,
+    gap: 4,
   },
   iconPill: {
-    borderRadius: 14,
+    borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -256,7 +250,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 14,
-    minHeight: 46,
+    minHeight: 48,
     borderRadius: 12,
   },
 });

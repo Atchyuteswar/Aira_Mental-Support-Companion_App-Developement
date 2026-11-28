@@ -166,6 +166,7 @@ function AppRoot() {
   const theme = isDark ? darkTheme : lightTheme;
 
   const [activeTab, setActiveTab] = useState<TabId>("home");
+  const [showChatHistory, setShowChatHistory] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const [guestMode, setGuestMode] = useState(false);
@@ -357,6 +358,7 @@ function AppRoot() {
     const fresh = [createWelcomeMessage()];
     setMessages(fresh);
     await saveLocalHistory(fresh);
+    setShowChatHistory(false);
     setActiveTab("chat");
   };
 
@@ -383,6 +385,7 @@ function AppRoot() {
       saveChatSessions(updatedSessions),
       saveLocalHistory(session.messages),
     ]);
+    setShowChatHistory(false);
     setActiveTab("chat");
   };
 
@@ -709,7 +712,7 @@ function AppRoot() {
           />
         )}
 
-        {activeTab === "chat" && (
+        {activeTab === "chat" && !showChatHistory && (
           <ChatScreen
             theme={theme}
             horizontalPad={horizontalPad}
@@ -726,7 +729,24 @@ function AppRoot() {
             streamingText={streamingText}
             onSend={handleSend}
             onClearChat={handleStartNewChat}
+            onOpenHistory={() => setShowChatHistory(true)}
             onOpenResource={openResource}
+          />
+        )}
+
+        {activeTab === "chat" && showChatHistory && (
+          <HistoryScreen
+            theme={theme}
+            horizontalPad={horizontalPad}
+            maxWidth={maxWidth}
+            currentMessages={messages}
+            sessions={sessions}
+            restoring={restoringHistory}
+            onOpenCurrentChat={() => setShowChatHistory(false)}
+            onStartNewChat={handleStartNewChat}
+            onResumeSession={handleResumeSession}
+            onDeleteSession={handleDeleteSession}
+            onRestoreFromServer={handleRestoreFromServer}
           />
         )}
 
@@ -741,22 +761,6 @@ function AppRoot() {
             onSave={handleSaveJournal}
             onDelete={handleDeleteJournal}
             onTalkAbout={handleDiscussJournal}
-          />
-        )}
-
-        {activeTab === "history" && (
-          <HistoryScreen
-            theme={theme}
-            horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            currentMessages={messages}
-            sessions={sessions}
-            restoring={restoringHistory}
-            onOpenCurrentChat={() => setActiveTab("chat")}
-            onStartNewChat={handleStartNewChat}
-            onResumeSession={handleResumeSession}
-            onDeleteSession={handleDeleteSession}
-            onRestoreFromServer={handleRestoreFromServer}
           />
         )}
 
