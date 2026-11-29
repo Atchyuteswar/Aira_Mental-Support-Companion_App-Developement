@@ -32,28 +32,29 @@ export function WindDownTool({
   const [brainDump, setBrainDump] = useState("");
   const [gratitude, setGratitude] = useState("");
   const [runningBreath, setRunningBreath] = useState(false);
-  const [phaseIdx, setPhaseIdx] = useState(0);
-  const [countdown, setCountdown] = useState(SLEEP_PHASES[0].seconds);
+  const [breathState, setBreathState] = useState({
+    phaseIdx: 0,
+    countdown: SLEEP_PHASES[0].seconds,
+  });
 
   useEffect(() => {
     if (!runningBreath) {
-      setPhaseIdx(0);
-      setCountdown(SLEEP_PHASES[0].seconds);
+      setBreathState({ phaseIdx: 0, countdown: SLEEP_PHASES[0].seconds });
       return;
     }
     const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev > 1) return prev - 1;
-        setPhaseIdx((p) => {
-          const next = (p + 1) % SLEEP_PHASES.length;
-          setCountdown(SLEEP_PHASES[next].seconds);
-          return next;
-        });
-        return SLEEP_PHASES[0].seconds;
+      setBreathState((prev) => {
+        if (prev.countdown > 1) {
+          return { phaseIdx: prev.phaseIdx, countdown: prev.countdown - 1 };
+        }
+        const nextIdx = (prev.phaseIdx + 1) % SLEEP_PHASES.length;
+        return { phaseIdx: nextIdx, countdown: SLEEP_PHASES[nextIdx].seconds };
       });
     }, 1000);
     return () => clearInterval(timer);
   }, [runningBreath]);
+
+  const { phaseIdx, countdown } = breathState;
 
   const handleSaveEvening = () => {
     const parts: string[] = [];

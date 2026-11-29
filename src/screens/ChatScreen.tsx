@@ -206,23 +206,48 @@ export function ChatScreen({
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { width, height } = useWindowDimensions();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const baseContainerHeightRef = useRef<number>(0);
+  const currentContainerHeightRef = useRef<number>(0);
 
   const isCompact = width < 360;
   const isTablet = width >= 600;
   const isShort = height < 620 || isLandscape;
   const dynamicInputMaxHeight = Math.min(120, Math.max(64, Math.floor(height * 0.16)));
 
+  const kbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
     const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
-    const showSub = Keyboard.addListener(showEvent, () => {
+    const showSub = Keyboard.addListener(showEvent, (e) => {
       setKeyboardOpen(true);
-      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 80);
+      const kbH = e?.endCoordinates?.height ?? 0;
+      if (kbTimerRef.current) clearTimeout(kbTimerRef.current);
+      if (Platform.OS === "android") {
+        kbTimerRef.current = setTimeout(() => {
+          const shrinkDelta = Math.max(
+            0,
+            baseContainerHeightRef.current - currentContainerHeightRef.current,
+          );
+          const needed = Math.max(0, kbH - shrinkDelta - 56);
+          setKeyboardHeight(needed);
+          listRef.current?.scrollToEnd({ animated: true });
+        }, 60);
+      } else {
+        kbTimerRef.current = setTimeout(
+          () => listRef.current?.scrollToEnd({ animated: true }),
+          80,
+        );
+      }
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
+      if (kbTimerRef.current) clearTimeout(kbTimerRef.current);
       setKeyboardOpen(false);
+      setKeyboardHeight(0);
     });
     return () => {
+      if (kbTimerRef.current) clearTimeout(kbTimerRef.current);
       showSub.remove();
       hideSub.remove();
     };
@@ -233,7 +258,16 @@ export function ChatScreen({
   }, [messages.length, thinking]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.bg }}>
+    <View
+      style={{ flex: 1, backgroundColor: theme.bg }}
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        currentContainerHeightRef.current = h;
+        if (!keyboardOpen && h > baseContainerHeightRef.current) {
+          baseContainerHeightRef.current = h;
+        }
+      }}
+    >
       {/* Minimal Header */}
       <View
         style={[
@@ -344,9 +378,14 @@ export function ChatScreen({
       </View>
 
       <KeyboardAvoidingView
-        style={styles.chatShell}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 6 : 0}
+        style={[
+          styles.chatShell,
+          Platform.OS === "android" && keyboardHeight > 0
+            ? { paddingBottom: keyboardHeight }
+            : undefined,
+        ]}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
       >
         <View style={[styles.responsiveColumn, { maxWidth }]}>
           <FlatList
@@ -439,39 +478,47 @@ export function ChatScreen({
 
           {/* Quick Check-in Opener Chips on fresh conversations */}
           {messages.length <= 1 && !input.trim() && !thinking && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                paddingHorizontal: horizontalPad,
-                paddingBottom: 6,
-                gap: 8,
-              }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {CHAT_OPENERS.map((opener) => (
-                <TouchableOpacity
-                  key={opener.label}
-                  activeOpacity={0.78}
-                  onPress={() => {
-                    onChangeInput(opener.text);
-                    inputRef.current?.focus();
-                  }}
-                  style={{
-                    paddingHorizontal: 13,
-                    paddingVertical: 8,
-                    borderRadius: 99,
-                    borderWidth: 1,
-                    borderColor: theme.border,
-                    backgroundColor: theme.surface,
-                  }}
-                >
-                  <Text style={[typo.caption, { color: theme.text, fontWeight: "600" }]}>
-                    {opener.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
+            <View style={{ flexShrink: 0, width: "100%" }}>
+              <ScrollView
+                horizontal
+                style={{ flexGrow: 0 }}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{
+                  paddingHorizontal: horizontalPad,
+                  paddingVertical: 6,
+                  gap: 8,
+                  alignItems: "center",
+                }}
+                keyboardShouldPersistTaps="handled"
+              >
+                {CHAT_OPENERS.map((opener) => (
+                  <TouchableOpacity
+                    key={opener.label}
+                    activeOpacity={0.78}
+                    onPress={() => {
+                      onChangeInput(opener.text);
+                      inputRef.current?.focus();
+                    }}
+                    style={{
+                      paddingHorizontal: 13,
+                      paddingVertical: 7,
+                      borderRadius: 99,
+                      borderWidth: 1,
+                      borderColor: theme.border,
+                      backgroundColor: theme.surface,
+                      alignSelf: "center",
+                    }}
+                  >
+                    <Text
+                      style={[typo.caption, { color: theme.text, fontWeight: "600" }]}
+                      numberOfLines={1}
+                    >
+                      {opener.label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
           )}
 
           {/* Composer */}

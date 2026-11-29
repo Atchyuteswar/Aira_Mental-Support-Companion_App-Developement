@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import {
   Alert,
   BackHandler,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -439,16 +441,21 @@ export function SettingsScreen({
   // --- Sub-Page 1: Account & Profile ---
   if (subPage === "account") {
     return (
-      <ScrollView
+      <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: theme.bg }}
-        contentContainerStyle={{
-          paddingHorizontal: horizontalPad,
-          paddingTop: 18,
-          paddingBottom: 36,
-          alignItems: "center",
-        }}
-        showsVerticalScrollIndicator={false}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
+        <ScrollView
+          style={{ flex: 1, backgroundColor: theme.bg }}
+          contentContainerStyle={{
+            paddingHorizontal: horizontalPad,
+            paddingTop: 18,
+            paddingBottom: 36,
+            alignItems: "center",
+          }}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
         <View style={{ width: "100%", maxWidth, gap: 22 }}>
           <SubPageHeader
             title="Account & Profile"
@@ -769,7 +776,8 @@ export function SettingsScreen({
             </View>
           </View>
         </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     );
   }
 

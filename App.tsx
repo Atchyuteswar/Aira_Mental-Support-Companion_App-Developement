@@ -1,5 +1,6 @@
 import React, { Component, ReactNode, useEffect, useRef, useState } from "react";
 import {
+  Alert,
   AppState,
   Linking,
   Platform,
@@ -60,6 +61,8 @@ import {
 import {
   ChatSession,
   createSessionFromMessages,
+  deduplicateChatSessions,
+  extractMissingRemoteSessions,
   loadChatSessions,
   saveChatSessions,
   shouldArchiveOnReturn,
@@ -297,6 +300,12 @@ function AppRoot() {
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
   const backgroundedAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flushTimerRef.current) clearInterval(flushTimerRef.current);
+    };
+  }, []);
 
   const archiveMessagesToMemory = async (
     convoMessages: StoredMessage[],
@@ -610,8 +619,12 @@ function AppRoot() {
       await saveJournalEntries(merged);
     }
     if (Array.isArray(parsed.archived_chats)) {
-      setSessions(parsed.archived_chats);
-      await saveChatSessions(parsed.archived_chats);
+      const mergedSessions = deduplicateChatSessions([
+        ...parsed.archived_chats,
+        ...sessionsRef.current,
+      ]);
+      setSessions(mergedSessions);
+      await saveChatSessions(mergedSessions);
     }
     if (parsed.profile && userId) {
       const savedProf = await saveRemoteProfile(userId, parsed.profile);
@@ -646,13 +659,18 @@ function AppRoot() {
     setMemories([]);
     setInsights(null);
     setStorageUsage(null);
+    setSafetyPlan(null);
     setUserProfile(null);
+    setAppLockEnabled(false);
+    setAppLocked(false);
+    setPendingSyncCount(0);
     await Promise.all([
       saveLocalHistory(fresh),
       saveChatSessions([]),
       saveMoodEntries([]),
       saveJournalEntries([]),
       saveLocalMemories([]),
+      disableAppLock(),
       clearAuthSession(),
     ]);
     setAuthSession(null);
@@ -865,7 +883,12 @@ function AppRoot() {
     setMessages(fresh);
     setSessions([]);
     await Promise.all([saveLocalHistory(fresh), saveChatSessions([])]);
-    if (userId) clearRemoteHistory(userId);
+    if (userId) {
+      await clearRemoteHistory(userId);
+      fetchUserStorageUsage(userId).then((u) => {
+        if (u) setStorageUsage(u);
+      });
+    }
   };
 
   const handleResumeSession = async (session: ChatSession) => {
@@ -891,29 +914,66 @@ function AppRoot() {
     await saveChatSessions(updated);
   };
 
+  // Automatically clean up any duplicate sessions whenever History is opened
+  useEffect(() => {
+    if (!showChatHistory) return;
+    const cleaned = deduplicateChatSessions(sessionsRef.current);
+    if (cleaned.length !== sessionsRef.current.length) {
+      setSessions(cleaned);
+      saveChatSessions(cleaned).catch(() => {});
+    }
+  }, [showChatHistory]);
+
+  const restoringRef = useRef(false);
+
   const handleRestoreFromServer = async () => {
-    if (!userId || restoringHistory) return;
+    if (!userId || restoringHistory || restoringRef.current) return;
+    restoringRef.current = true;
     setRestoringHistory(true);
     try {
-      const remote = await fetchRemoteHistory(userId, 100);
-      if (remote && remote.length > 0) {
-        const restoredMsgs: StoredMessage[] = remote.map((m) => ({
-          id: `remote-${m.id}`,
-          role: m.role,
-          content: m.content,
-          timestamp: m.timestamp,
-        }));
-        const restoredSession = createSessionFromMessages(restoredMsgs);
-        if (restoredSession) {
-          const updated = [
-            { ...restoredSession, title: `Server Backup (${restoredSession.title})` },
-            ...sessions,
-          ];
-          setSessions(updated);
-          await saveChatSessions(updated);
-        }
+      // First clean up any previously duplicated sessions already on disk
+      const cleanLocalSessions = deduplicateChatSessions(sessionsRef.current);
+      if (cleanLocalSessions.length !== sessionsRef.current.length) {
+        setSessions(cleanLocalSessions);
+        await saveChatSessions(cleanLocalSessions);
       }
+
+      const remote = await fetchRemoteHistory(userId, 200);
+      if (!remote || remote.length === 0) {
+        Alert.alert("No Server Backup", "There are no backed-up messages on the server yet.");
+        return;
+      }
+
+      const restoredMsgs: StoredMessage[] = remote.map((m) => ({
+        id: `remote-${m.id}`,
+        role: m.role,
+        content: m.content,
+        timestamp: m.timestamp,
+      }));
+
+      const { sessionsToAdd, missingMessageCount } = extractMissingRemoteSessions(
+        restoredMsgs,
+        messagesRef.current,
+        cleanLocalSessions,
+      );
+
+      if (sessionsToAdd.length === 0) {
+        Alert.alert(
+          "Already Up to Date",
+          "All conversations from your server backup are already on this device.",
+        );
+        return;
+      }
+
+      const updated = deduplicateChatSessions([...sessionsToAdd, ...cleanLocalSessions]);
+      setSessions(updated);
+      await saveChatSessions(updated);
+      Alert.alert(
+        "Backup Restored",
+        `Added ${sessionsToAdd.length} missing conversation${sessionsToAdd.length === 1 ? "" : "s"} (${missingMessageCount} message${missingMessageCount === 1 ? "" : "s"}).`,
+      );
     } finally {
+      restoringRef.current = false;
       setRestoringHistory(false);
     }
   };
@@ -1138,6 +1198,7 @@ function AppRoot() {
       setStreamingText("");
       setMessages(finalMessages);
       await saveLocalHistory(finalMessages);
+      getSyncQueueCount().then((cnt) => setPendingSyncCount(cnt));
     } catch (err) {
       if (flushTimerRef.current) clearInterval(flushTimerRef.current);
       console.error("Inference error:", err);
