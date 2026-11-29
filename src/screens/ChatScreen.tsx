@@ -16,7 +16,8 @@ import { AiEngineMode } from "../api";
 import { BreathingOrb, ScalePressable } from "../components/Motion";
 import { TypingDots } from "../components/TypingDots";
 import { StoredMessage } from "../llm";
-import { AppTheme, serifFont } from "../theme";
+import { AppTheme } from "../theme";
+import { fonts, useTypography } from "../typography";
 import { ModelStatus } from "./HomeScreen";
 
 function MessageBubble({
@@ -103,10 +104,11 @@ function MessageBubble({
       >
         <Text
           style={{
+            fontFamily: fonts.sans,
             color: isUser ? theme.userText : theme.text,
-            fontSize: isCompact ? 14.5 : isTablet ? 16 : 15.5,
+            fontSize: isCompact ? 14 : isTablet ? 16 : 15,
             lineHeight: isCompact ? 21 : isTablet ? 24 : 22.5,
-            letterSpacing: -0.1,
+            letterSpacing: -0.05,
             flexShrink: 1,
           }}
         >
@@ -190,6 +192,7 @@ export function ChatScreen({
   onOpenHistory: () => void;
   onOpenResource: (contact: string) => void;
 }) {
+  const typo = useTypography();
   const listRef = useRef<FlatList<StoredMessage>>(null);
   const { width, height } = useWindowDimensions();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
@@ -249,14 +252,14 @@ export function ChatScreen({
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
                 style={[
-                  styles.headerTitle,
+                  typo.cardTitle,
                   {
                     color: theme.text,
-                    fontFamily: serifFont,
-                    fontSize: isCompact ? 17 : isTablet ? 21 : 19,
+                    fontSize: typo.scale(isCompact ? 18 : isTablet ? 21 : 19.5),
                   },
                 ]}
                 numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
               >
                 Aira
               </Text>

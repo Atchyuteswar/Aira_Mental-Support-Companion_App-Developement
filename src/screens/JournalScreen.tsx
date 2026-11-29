@@ -1,6 +1,7 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  BackHandler,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +13,7 @@ import {
 } from "react-native";
 import { JournalEntry } from "../journalStorage";
 import { AppTheme, serifFont } from "../theme";
+import { fonts, useTypography } from "../typography";
 
 const WRITING_PROMPTS = [
   "What took up most of your attention today?",
@@ -47,27 +49,45 @@ export function JournalScreen({
   onDelete: (id: string) => void;
   onTalkAbout: (body: string) => void;
 }) {
+  const typo = useTypography();
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const prompt = WRITING_PROMPTS[new Date().getDate() % WRITING_PROMPTS.length];
   const words = countWords(draft);
 
-  const handleSave = () => {
-    if (!draft.trim()) return;
-    onSave(draft.trim(), editingId);
+  const closeEditor = useCallback(() => {
+    setEditorOpen(false);
     setEditingId(null);
-  };
+  }, []);
 
-  const startEditing = useCallback(
+  useEffect(() => {
+    if (!editorOpen) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeEditor();
+      return true;
+    });
+    return () => sub.remove();
+  }, [editorOpen, closeEditor]);
+
+  const openNewEntry = useCallback(() => {
+    setEditingId(null);
+    onChangeDraft("");
+    setEditorOpen(true);
+  }, [onChangeDraft]);
+
+  const openExistingEntry = useCallback(
     (entry: JournalEntry) => {
       setEditingId(entry.id);
       onChangeDraft(entry.body);
+      setEditorOpen(true);
     },
     [onChangeDraft],
   );
 
-  const cancelEditing = () => {
-    setEditingId(null);
-    onChangeDraft("");
+  const handleSave = () => {
+    if (!draft.trim()) return;
+    onSave(draft.trim(), editingId);
+    closeEditor();
   };
 
   const confirmDelete = useCallback(
@@ -78,13 +98,16 @@ export function JournalScreen({
           text: "Delete",
           style: "destructive",
           onPress: () => {
-            if (editingId === entry.id) cancelEditing();
+            if (editingId === entry.id) {
+              onChangeDraft("");
+              closeEditor();
+            }
             onDelete(entry.id);
           },
         },
       ]);
     },
-    [editingId, onDelete],
+    [editingId, onDelete, onChangeDraft, closeEditor],
   );
 
   const renderEntry = useCallback(
@@ -96,12 +119,14 @@ export function JournalScreen({
       const edited = item.updatedAt !== item.createdAt;
 
       return (
-        <View
+        <TouchableOpacity
+          activeOpacity={0.78}
+          onPress={() => openExistingEntry(item)}
           style={[
             styles.entryRow,
             {
               backgroundColor: theme.surface,
-              borderColor: editingId === item.id ? theme.accent : theme.border,
+              borderColor: theme.border,
             },
           ]}
         >
@@ -112,27 +137,26 @@ export function JournalScreen({
             <Text style={[styles.dateMonth, { color: theme.muted }]}>{month}</Text>
           </View>
 
-          <View style={{ flex: 1, gap: 8 }}>
-            <TouchableOpacity activeOpacity={0.7} onPress={() => startEditing(item)}>
-              <Text
-                style={{ color: theme.text, fontSize: 14.5, lineHeight: 21 }}
-                numberOfLines={4}
-              >
-                {item.body}
-              </Text>
-            </TouchableOpacity>
+          <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+            <Text
+              style={[typo.body, { color: theme.text }]}
+              numberOfLines={3}
+            >
+              {item.body}
+            </Text>
             <View style={styles.entryMeta}>
               <Text
-                style={{ color: theme.muted, fontSize: 12, fontVariant: ["tabular-nums"] }}
+                style={[typo.mono, { color: theme.muted, fontSize: typo.scale(11.5), flexShrink: 1 }]}
+                numberOfLines={1}
               >
                 {time} · {countWords(item.body)} words{edited ? " · edited" : ""}
               </Text>
-              <View style={{ flexDirection: "row", gap: 16 }}>
+              <View style={{ flexDirection: "row", gap: 14, flexShrink: 0 }}>
                 <TouchableOpacity
                   onPress={() => onTalkAbout(item.body)}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Text style={{ color: theme.accent, fontSize: 12.5, fontWeight: "600" }}>
+                  <Text style={[typo.pill, { color: theme.accent }]}>
                     Discuss
                   </Text>
                 </TouchableOpacity>
@@ -140,30 +164,139 @@ export function JournalScreen({
                   onPress={() => confirmDelete(item)}
                   hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                 >
-                  <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
+                  <Text style={[typo.pill, { color: theme.muted }]}>
                     Delete
                   </Text>
                 </TouchableOpacity>
               </View>
             </View>
           </View>
-        </View>
+        </TouchableOpacity>
       );
     },
-    [theme, editingId, startEditing, onTalkAbout, confirmDelete],
+    [theme, openExistingEntry, onTalkAbout, confirmDelete],
   );
 
+  // --- Dedicated Editor Sub-Page ---
+  if (editorOpen) {
+    const editingEntry = editingId
+      ? entries.find((e) => e.id === editingId) ?? null
+      : null;
+
+    return (
+      <KeyboardAvoidingView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <View
+          style={{
+            flex: 1,
+            width: "100%",
+            maxWidth,
+            alignSelf: "center",
+            paddingHorizontal: horizontalPad,
+            paddingTop: 18,
+            paddingBottom: 22,
+            gap: 14,
+          }}
+        >
+          {/* Editor Header */}
+          <View style={styles.editorHeader}>
+            <TouchableOpacity
+              activeOpacity={0.7}
+              onPress={closeEditor}
+              style={styles.backRow}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 16 }}
+            >
+              <Text style={{ color: theme.accent, fontSize: 16, fontWeight: "700" }}>
+                ‹
+              </Text>
+              <Text style={{ color: theme.accent, fontSize: 14.5, fontWeight: "600" }}>
+                Journal
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.8}
+              disabled={!draft.trim()}
+              onPress={handleSave}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: draft.trim() ? theme.accent : theme.surfaceAlt },
+              ]}
+            >
+              <Text
+                style={{
+                  color: draft.trim() ? "#FFFFFF" : theme.muted,
+                  fontWeight: "700",
+                  fontSize: 13.5,
+                }}
+              >
+                {editingId ? "Update" : "Save"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Distraction-free Writing Card */}
+          <View
+            style={[
+              styles.editorCard,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            {!editingId && (
+              <Text style={[styles.promptText, { color: theme.muted, fontFamily: serifFont }]}>
+                {prompt}
+              </Text>
+            )}
+            <TextInput
+              style={[styles.editorInput, { color: theme.text }]}
+              placeholder="Start writing..."
+              placeholderTextColor={theme.muted}
+              value={draft}
+              onChangeText={onChangeDraft}
+              multiline
+              autoFocus={!editingId}
+              textAlignVertical="top"
+            />
+            <View style={[styles.composerFooter, { borderTopColor: theme.border }]}>
+              <Text
+                style={{ color: theme.muted, fontSize: 12, fontVariant: ["tabular-nums"] }}
+              >
+                {editingId ? "Editing · " : ""}
+                {words} {words === 1 ? "word" : "words"}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+                {draft.trim().length > 0 && (
+                  <TouchableOpacity onPress={() => onTalkAbout(draft.trim())}>
+                    <Text style={{ color: theme.accent, fontWeight: "600", fontSize: 13 }}>
+                      Discuss with Aira
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                {editingEntry && (
+                  <TouchableOpacity onPress={() => confirmDelete(editingEntry)}>
+                    <Text style={{ color: theme.danger, fontWeight: "600", fontSize: 13 }}>
+                      Delete
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    );
+  }
+
+  // --- Root Journal Hub (Entries List) ---
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1, backgroundColor: theme.bg }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <View style={{ flex: 1, backgroundColor: theme.bg }}>
       <FlatList
         style={{ width: "100%", maxWidth, alignSelf: "center" }}
         data={entries}
         keyExtractor={(item) => item.id}
         renderItem={renderEntry}
-        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           paddingHorizontal: horizontalPad,
@@ -172,73 +305,51 @@ export function JournalScreen({
           gap: 10,
         }}
         ListHeaderComponent={
-          <View style={{ gap: 14, marginBottom: 8 }}>
-            <View style={{ gap: 4 }}>
-              <Text style={[styles.pageTitle, { color: theme.text, fontFamily: serifFont }]}>
-                Journal
-              </Text>
-              <Text style={{ color: theme.muted, fontSize: 14, lineHeight: 20 }}>
-                Private entries, kept on this phone and backed up encrypted.
-              </Text>
+          <View style={{ gap: 16, marginBottom: 8 }}>
+            <View style={styles.hubHeader}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                <Text
+                  style={[typo.pageTitle, { color: theme.text }]}
+                  maxFontSizeMultiplier={1.25}
+                >
+                  Journal
+                </Text>
+                <Text style={[typo.bodySmall, { color: theme.muted }]}>
+                  Private entries, kept on this phone and backed up encrypted.
+                </Text>
+              </View>
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={openNewEntry}
+                style={[styles.newEntryBtn, { backgroundColor: theme.accent }]}
+              >
+                <Text style={[typo.button, { color: "#FFFFFF" }]} maxFontSizeMultiplier={1.2}>
+                  + New
+                </Text>
+              </TouchableOpacity>
             </View>
 
-            <View
+            {/* Daily Prompt Card -> opens dedicated Editor */}
+            <TouchableOpacity
+              activeOpacity={0.78}
+              onPress={openNewEntry}
               style={[
-                styles.composer,
+                styles.promptCard,
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
-              {!draft && !editingId && (
-                <Text style={[styles.promptText, { color: theme.muted, fontFamily: serifFont }]}>
-                  {prompt}
+              <View style={{ flex: 1, gap: 5 }}>
+                <Text style={[typo.sectionLabel, { color: theme.accent }]}>
+                  TODAY&apos;S PROMPT
                 </Text>
-              )}
-              <TextInput
-                style={[styles.composerInput, { color: theme.text }]}
-                placeholder="Start writing..."
-                placeholderTextColor={theme.muted}
-                value={draft}
-                onChangeText={onChangeDraft}
-                multiline
-                textAlignVertical="top"
-              />
-              <View style={[styles.composerFooter, { borderTopColor: theme.border }]}>
-                <Text
-                  style={{ color: theme.muted, fontSize: 12, fontVariant: ["tabular-nums"] }}
-                >
-                  {editingId ? "Editing · " : ""}
-                  {words} {words === 1 ? "word" : "words"}
+                <Text style={[typo.quote, { color: theme.text }]}>
+                  “{prompt}”
                 </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                  {editingId && (
-                    <TouchableOpacity onPress={cancelEditing}>
-                      <Text style={{ color: theme.muted, fontWeight: "600", fontSize: 13.5 }}>
-                        Cancel
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    disabled={!draft.trim()}
-                    onPress={handleSave}
-                    style={[
-                      styles.saveBtn,
-                      { backgroundColor: draft.trim() ? theme.accent : theme.surfaceAlt },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: draft.trim() ? "#FFFFFF" : theme.muted,
-                        fontWeight: "700",
-                        fontSize: 13.5,
-                      }}
-                    >
-                      {editingId ? "Update" : "Save"}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                <Text style={[typo.caption, { color: theme.muted, fontFamily: fonts.sansMedium, marginTop: 2 }]}>
+                  Tap to write a new entry →
+                </Text>
               </View>
-            </View>
+            </TouchableOpacity>
 
             {entries.length > 0 && (
               <Text
@@ -253,70 +364,128 @@ export function JournalScreen({
           </View>
         }
         ListEmptyComponent={
-          <Text style={{ color: theme.muted, fontSize: 14, lineHeight: 20, paddingHorizontal: 2 }}>
-            Nothing here yet. Entries you save show up below, newest first.
-          </Text>
+          <View
+            style={[
+              styles.emptyState,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={{ color: theme.text, fontWeight: "600", fontSize: 15 }}>
+              No journal entries yet
+            </Text>
+            <Text style={{ color: theme.muted, fontSize: 13, textAlign: "center" }}>
+              Tap + New or today&apos;s prompt above to write your first private reflection.
+            </Text>
+          </View>
         }
       />
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   pageTitle: { fontSize: 30, fontWeight: "700", letterSpacing: -0.5 },
-  composer: {
+  hubHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  newEntryBtn: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginTop: 4,
+  },
+  promptCard: {
     borderRadius: 16,
     borderWidth: 1,
-    overflow: "hidden",
+    padding: 16,
+  },
+  editorHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 4,
+  },
+  editorCard: {
+    flex: 1,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 16,
+    gap: 10,
   },
   promptText: {
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 15.5,
     fontStyle: "italic",
-    paddingHorizontal: 16,
-    paddingTop: 14,
+    lineHeight: 22,
   },
-  composerInput: {
-    minHeight: 120,
-    maxHeight: 260,
+  editorInput: {
+    flex: 1,
     fontSize: 15.5,
     lineHeight: 23,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
+    padding: 0,
   },
   composerFooter: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
+    paddingTop: 12,
     borderTopWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    paddingLeft: 16,
   },
   saveBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 9,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
     borderRadius: 10,
-    minHeight: 38,
-    justifyContent: "center",
   },
-  sectionLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 1, paddingHorizontal: 2 },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+  },
   entryRow: {
     flexDirection: "row",
     gap: 14,
-    borderRadius: 16,
+    padding: 15,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 14,
   },
-  dateCol: { width: 36, alignItems: "center", paddingTop: 1 },
-  dateDay: { fontSize: 22, fontWeight: "700", lineHeight: 26 },
-  dateMonth: { fontSize: 10.5, fontWeight: "700", letterSpacing: 0.8 },
+  dateCol: {
+    width: 34,
+    alignItems: "center",
+    paddingTop: 1,
+  },
+  dateDay: {
+    fontSize: 20,
+    fontWeight: "600",
+    lineHeight: 22,
+    fontVariant: ["tabular-nums"],
+  },
+  dateMonth: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 0.7,
+    marginTop: 2,
+  },
   entryMeta: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
-    flexWrap: "wrap",
     gap: 8,
+  },
+  emptyState: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 24,
+    alignItems: "center",
+    gap: 6,
   },
 });

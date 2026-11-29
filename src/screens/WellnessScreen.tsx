@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Animated,
+  BackHandler,
   Easing,
   ScrollView,
   StyleSheet,
@@ -12,9 +13,51 @@ import {
 import { BackendInsights, CompanionMemory } from "../api";
 import { MOOD_OPTIONS, MoodEntry } from "../moodStorage";
 import { CRISIS_FALLBACK } from "../safety";
-import { AppTheme, serifFont } from "../theme";
+import { AppTheme } from "../theme";
+import { AppTypography, fonts, useTypography } from "../typography";
+import { WeeklyDigest } from "../weeklyDigest";
 
+type WellnessSubPage =
+  | "breathing"
+  | "grounding"
+  | "digest"
+  | "moods"
+  | "memory"
+  | "helplines";
 type BreathPhase = "Inhale" | "Hold" | "Exhale" | "Rest";
+
+const GROUNDING_STEPS = [
+  {
+    count: 5,
+    sense: "See",
+    prompt: "Look around slowly and name 5 things you can see right now.",
+    hint: "A shadow, a texture, a color, an object on a desk…",
+  },
+  {
+    count: 4,
+    sense: "Touch",
+    prompt: "Notice 4 things you can physically feel against your body.",
+    hint: "Your feet on the floor, fabric on your skin, cool air…",
+  },
+  {
+    count: 3,
+    sense: "Hear",
+    prompt: "Listen gently for 3 distinct sounds around you.",
+    hint: "A hum, distant traffic, your own breathing…",
+  },
+  {
+    count: 2,
+    sense: "Smell",
+    prompt: "Notice 2 scents in the air, or recall 2 comforting smells.",
+    hint: "Coffee, rain, soap, fresh air…",
+  },
+  {
+    count: 1,
+    sense: "Taste & Breathe",
+    prompt: "Notice 1 taste in your mouth, then take one slow, unhurried breath.",
+    hint: "You are here. You are safe in this moment.",
+  },
+];
 
 const PHASES: { label: BreathPhase; targetScale: number }[] = [
   { label: "Inhale", targetScale: 1.36 },
@@ -29,6 +72,124 @@ const MEMORY_CATEGORIES: CompanionMemory["category"][] = [
   "preference",
 ];
 
+function SubPageHeader({
+  title,
+  subtitle,
+  onBack,
+  theme,
+  typo,
+}: {
+  title: string;
+  subtitle: string;
+  onBack: () => void;
+  theme: AppTheme;
+  typo: AppTypography;
+}) {
+  return (
+    <View style={{ gap: 10 }}>
+      <TouchableOpacity
+        activeOpacity={0.7}
+        onPress={onBack}
+        style={styles.backRow}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 16 }}
+      >
+        <Text style={{ fontFamily: fonts.sansMedium, color: theme.accent, fontSize: typo.scale(17), fontWeight: "700" }}>
+          ‹
+        </Text>
+        <Text style={[typo.rowTitle, { color: theme.accent, fontSize: typo.scale(14.5) }]}>
+          Calm &amp; Insights
+        </Text>
+      </TouchableOpacity>
+      <View style={{ gap: 4 }}>
+        <Text
+          style={[typo.subPageTitle, { color: theme.text }]}
+          maxFontSizeMultiplier={1.25}
+        >
+          {title}
+        </Text>
+        <Text style={[typo.bodySmall, { color: theme.muted }]}>
+          {subtitle}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function WellnessMenuRow({
+  title,
+  subtitle,
+  accentColor,
+  badge,
+  onPress,
+  theme,
+  typo,
+  bordered,
+}: {
+  title: string;
+  subtitle: string;
+  accentColor?: string;
+  badge?: string;
+  onPress: () => void;
+  theme: AppTheme;
+  typo: AppTypography;
+  bordered?: boolean;
+}) {
+  return (
+    <TouchableOpacity
+      activeOpacity={0.72}
+      onPress={onPress}
+      style={[
+        styles.menuRow,
+        bordered && { borderTopWidth: 1, borderTopColor: theme.border },
+      ]}
+    >
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+          {accentColor ? (
+            <View style={[styles.moodDot, { backgroundColor: accentColor }]} />
+          ) : null}
+          <Text
+            style={[typo.rowTitle, { color: theme.text, flexShrink: 1 }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.25}
+          >
+            {title}
+          </Text>
+          {badge ? (
+            <View
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 99,
+                backgroundColor: theme.accentSoft,
+                flexShrink: 0,
+              }}
+            >
+              <Text
+                style={[
+                  typo.mono,
+                  {
+                    color: theme.accent,
+                    fontSize: typo.scale(10.5),
+                    fontWeight: "700",
+                  },
+                ]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {badge}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={[typo.caption, { color: theme.muted }]} numberOfLines={2}>
+          {subtitle}
+        </Text>
+      </View>
+      <Text style={{ color: theme.muted, fontSize: typo.scale(20), lineHeight: typo.scale(22) }}>›</Text>
+    </TouchableOpacity>
+  );
+}
+
 export function WellnessScreen({
   theme,
   horizontalPad,
@@ -38,10 +199,12 @@ export function WellnessScreen({
   moodEntries,
   memories,
   insights,
+  weeklyDigest,
   onRefreshInsights,
   onAddMemory,
   onDeleteMemory,
   onOpenResource,
+  onStartChatWithPrompt,
 }: {
   theme: AppTheme;
   horizontalPad: number;
@@ -51,17 +214,36 @@ export function WellnessScreen({
   moodEntries: MoodEntry[];
   memories: CompanionMemory[];
   insights: BackendInsights | null;
+  weeklyDigest?: WeeklyDigest;
   onRefreshInsights: () => void;
   onAddMemory: (fact: string, category: CompanionMemory["category"]) => void;
   onDeleteMemory: (id: string) => void;
   onOpenResource: (contact: string) => void;
+  onStartChatWithPrompt?: (prompt: string) => void;
 }) {
+  const typo = useTypography();
+  const [subPage, setSubPage] = useState<WellnessSubPage | null>(null);
   const [breathing, setBreathing] = useState(false);
   const [phaseIdx, setPhaseIdx] = useState(0);
+  const [groundStepIdx, setGroundStepIdx] = useState(0);
+  const [groundChecked, setGroundChecked] = useState<number>(0);
+  const [groundDone, setGroundDone] = useState(false);
   const [memoryInput, setMemoryInput] = useState("");
   const [memoryCategory, setMemoryCategory] =
     useState<CompanionMemory["category"]>("context");
   const scaleAnim = useRef(new Animated.Value(0.88)).current;
+
+  useEffect(() => {
+    if (!subPage) {
+      setBreathing(false);
+      return;
+    }
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setSubPage(null);
+      return true;
+    });
+    return () => sub.remove();
+  }, [subPage]);
 
   useEffect(() => {
     if (!breathing) {
@@ -97,7 +279,7 @@ export function WellnessScreen({
       cancelled = true;
       scaleAnim.stopAnimation();
     };
-  }, [breathing]);
+  }, [breathing, scaleAnim]);
 
   const localCounts = moodEntries.reduce<Record<string, number>>((acc, e) => {
     acc[e.mood] = (acc[e.mood] || 0) + 1;
@@ -108,9 +290,8 @@ export function WellnessScreen({
     1,
     Object.values(displayCounts).reduce((a, b) => a + b, 0),
   );
-  const recentMoods = moodEntries.slice(0, 6);
+  const recentMoods = moodEntries.slice(0, 10);
 
-  // Build 7-day mood strip (oldest -> today)
   const last7Days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
@@ -134,13 +315,791 @@ export function WellnessScreen({
     setMemoryInput("");
   };
 
+  // --- Sub-Page 1: Box Breathing ---
+  if (subPage === "breathing") {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ width: "100%", maxWidth, gap: 22 }}>
+          <SubPageHeader
+            title="Box Breathing · 4-4-4-4"
+            subtitle="Four-second counts: inhale, hold, exhale, rest."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.orbArea}>
+              <Animated.View
+                style={[
+                  styles.breathRing,
+                  {
+                    backgroundColor: theme.accentSoft,
+                    transform: [{ scale: scaleAnim }],
+                  },
+                ]}
+              >
+                <View style={[styles.breathCore, { backgroundColor: theme.accent }]}>
+                  <Text style={styles.breathLabel}>
+                    {breathing ? PHASES[phaseIdx].label : "Ready"}
+                  </Text>
+                </View>
+              </Animated.View>
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.82}
+              onPress={() => setBreathing((prev) => !prev)}
+              style={[
+                styles.primaryBtn,
+                { backgroundColor: breathing ? theme.surfaceAlt : theme.accent },
+              ]}
+            >
+              <Text
+                style={{
+                  color: breathing ? theme.text : "#FFFFFF",
+                  fontWeight: "700",
+                  fontSize: 14.5,
+                }}
+              >
+                {breathing ? "Stop Exercise" : "Begin Exercise"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 1b: 5-4-3-2-1 Grounding Reset ---
+  if (subPage === "grounding") {
+    const step = GROUNDING_STEPS[groundStepIdx];
+    const totalDone =
+      GROUNDING_STEPS.slice(0, groundStepIdx).reduce((s, x) => s + x.count, 0) +
+      groundChecked;
+    const pct = Math.round((totalDone / 15) * 100);
+
+    const handleTapCircle = () => {
+      const next = groundChecked + 1;
+      if (next >= step.count) {
+        if (groundStepIdx + 1 >= GROUNDING_STEPS.length) {
+          setGroundChecked(step.count);
+          setGroundDone(true);
+        } else {
+          setGroundStepIdx((prev) => prev + 1);
+          setGroundChecked(0);
+        }
+      } else {
+        setGroundChecked(next);
+      }
+    };
+
+    const resetGrounding = () => {
+      setGroundStepIdx(0);
+      setGroundChecked(0);
+      setGroundDone(false);
+    };
+
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="5-4-3-2-1 Grounding"
+            subtitle="A gentle 60-second sensory reset for moments of overwhelm."
+            onBack={() => {
+              resetGrounding();
+              setSubPage(null);
+            }}
+            theme={theme}
+            typo={typo}
+          />
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            {/* Progress Bar */}
+            <View style={{ gap: 6 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={[typo.sectionLabel, { color: theme.accent }]}>
+                  {groundDone ? "COMPLETE" : `STEP ${groundStepIdx + 1} OF 5 · ${step.sense.toUpperCase()}`}
+                </Text>
+                <Text style={[typo.mono, { color: theme.muted }]}>
+                  {groundDone ? "100%" : `${pct}%`}
+                </Text>
+              </View>
+              <View style={[styles.barTrack, { backgroundColor: theme.surfaceAlt }]}>
+                <View
+                  style={[
+                    styles.barFill,
+                    {
+                      width: `${groundDone ? 100 : Math.max(4, pct)}%`,
+                      backgroundColor: theme.accent,
+                    },
+                  ]}
+                />
+              </View>
+            </View>
+
+            {groundDone ? (
+              <View style={{ gap: 14, paddingVertical: 10 }}>
+                <Text style={[typo.heroTitle, { color: theme.text }]}>
+                  You made it through.
+                </Text>
+                <Text style={[typo.body, { color: theme.muted }]}>
+                  Take one more slow exhale. Notice how your shoulders feel right now.
+                </Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 4 }}>
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() => {
+                      resetGrounding();
+                      setSubPage(null);
+                    }}
+                    style={[styles.primaryBtn, { backgroundColor: theme.accent, paddingHorizontal: 18 }]}
+                  >
+                    <Text style={[typo.button, { color: "#FFFFFF" }]}>Done</Text>
+                  </TouchableOpacity>
+                  {onStartChatWithPrompt && (
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        resetGrounding();
+                        setSubPage(null);
+                        onStartChatWithPrompt(
+                          "I just finished a 5-4-3-2-1 grounding exercise because I was feeling overwhelmed. Can we talk gently for a minute?",
+                        );
+                      }}
+                      style={[
+                        styles.primaryBtn,
+                        {
+                          backgroundColor: theme.surfaceAlt,
+                          paddingHorizontal: 18,
+                        },
+                      ]}
+                    >
+                      <Text style={[typo.button, { color: theme.text }]}>
+                        Talk with Aira
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            ) : (
+              <View style={{ gap: 16, paddingVertical: 6 }}>
+                <Text style={[typo.heroTitle, { color: theme.text }]}>
+                  {step.count} {step.count === 1 ? "thing" : "things"} you can {step.sense.toLowerCase()}
+                </Text>
+                <Text style={[typo.body, { color: theme.text }]}>
+                  {step.prompt}
+                </Text>
+                <Text style={[typo.caption, { color: theme.muted, fontStyle: "italic" }]}>
+                  {step.hint}
+                </Text>
+
+                {/* Tap-to-check sensory circles */}
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12, paddingVertical: 6 }}>
+                  {Array.from({ length: step.count }, (_, idx) => {
+                    const checked = idx < groundChecked;
+                    return (
+                      <TouchableOpacity
+                        key={idx}
+                        activeOpacity={0.75}
+                        onPress={handleTapCircle}
+                        style={{
+                          width: 46,
+                          height: 46,
+                          borderRadius: 23,
+                          borderWidth: 2,
+                          borderColor: checked ? theme.accent : theme.border,
+                          backgroundColor: checked ? theme.accent : theme.bg,
+                          alignItems: "center",
+                          justifyContent: "center",
+                        }}
+                      >
+                        <Text
+                          style={[
+                            typo.mono,
+                            {
+                              color: checked ? "#FFFFFF" : theme.muted,
+                              fontWeight: "700",
+                              fontSize: 14,
+                            },
+                          ]}
+                        >
+                          {checked ? "✓" : idx + 1}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+
+                <TouchableOpacity
+                  activeOpacity={0.82}
+                  onPress={handleTapCircle}
+                  style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
+                >
+                  <Text style={[typo.button, { color: "#FFFFFF" }]}>
+                    Noticed one ({groundChecked + 1}/{step.count})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 1c: Weekly Reflection Digest ---
+  if (subPage === "digest" && weeklyDigest) {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Weekly Reflection"
+            subtitle={`${weeklyDigest.windowLabel} · Private on-device summary.`}
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+
+          {/* Compact 7-day Stats Grid */}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            {[
+              { label: "Active Days", value: `${weeklyDigest.activeDays}/7` },
+              { label: "Check-ins", value: String(weeklyDigest.moodCount) },
+              { label: "Journal", value: String(weeklyDigest.journalCount) },
+              { label: "Chats", value: String(weeklyDigest.chatCount) },
+            ].map((stat) => (
+              <View
+                key={stat.label}
+                style={{
+                  flexBasis: "47%",
+                  flexGrow: 1,
+                  backgroundColor: theme.surface,
+                  borderColor: theme.border,
+                  borderWidth: 1,
+                  borderRadius: 14,
+                  padding: 14,
+                  gap: 4,
+                }}
+              >
+                <Text style={[typo.sectionLabel, { color: theme.muted }]}>
+                  {stat.label}
+                </Text>
+                <Text style={[typo.subPageTitle, { color: theme.text, fontVariant: ["tabular-nums"] }]}>
+                  {stat.value}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          {/* 3-Bullet Reflection Card */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[typo.cardTitle, { color: theme.text }]}>
+              Your Week in Focus
+            </Text>
+            <View style={{ gap: 12 }}>
+              {weeklyDigest.bullets.map((bullet, idx) => (
+                <View key={idx} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+                  <View
+                    style={[
+                      styles.moodDot,
+                      {
+                        backgroundColor: idx === 0 && weeklyDigest.topMoodColor
+                          ? weeklyDigest.topMoodColor
+                          : theme.accent,
+                        marginTop: 7,
+                      },
+                    ]}
+                  />
+                  <Text style={[typo.body, { color: theme.text, flex: 1, minWidth: 0 }]}>
+                    {bullet}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            {onStartChatWithPrompt && (
+              <TouchableOpacity
+                activeOpacity={0.82}
+                onPress={() => {
+                  setSubPage(null);
+                  onStartChatWithPrompt(weeklyDigest.discussionPrompt);
+                }}
+                style={[styles.primaryBtn, { backgroundColor: theme.accent, marginTop: 4 }]}
+              >
+                <Text style={[typo.button, { color: "#FFFFFF" }]}>
+                  Reflect on This Week with Aira →
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 2: Mood Patterns & Check-ins ---
+  if (subPage === "moods") {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Mood Patterns"
+            subtitle="Your 7-day trend, mood breakdown, and recent check-ins."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.cardHeader}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                Overview
+              </Text>
+              <TouchableOpacity activeOpacity={0.75} onPress={onRefreshInsights}>
+                <Text style={{ color: theme.accent, fontWeight: "600", fontSize: 13 }}>
+                  Refresh
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text style={{ color: theme.text, fontSize: 14, lineHeight: 20 }}>
+              {insights?.summary ??
+                (moodEntries.length > 0
+                  ? `${moodEntries.length} check-ins logged on this device.`
+                  : "No check-ins yet. Log how you feel on the Today tab.")}
+            </Text>
+
+            <View style={styles.weekStrip}>
+              {last7Days.map((d) => (
+                <View key={d.key} style={styles.weekDay}>
+                  <Text
+                    style={{
+                      color: d.isToday ? theme.text : theme.muted,
+                      fontSize: 11,
+                      fontWeight: d.isToday ? "700" : "500",
+                    }}
+                  >
+                    {d.dayInitial}
+                  </Text>
+                  <View
+                    style={[
+                      styles.weekDot,
+                      d.color
+                        ? { backgroundColor: d.color, borderColor: d.color }
+                        : { backgroundColor: "transparent", borderColor: theme.border },
+                    ]}
+                  />
+                </View>
+              ))}
+            </View>
+
+            {Object.keys(displayCounts).length > 0 && (
+              <View style={{ gap: 9, marginTop: 4 }}>
+                {MOOD_OPTIONS.filter((m) => displayCounts[m.id]).map((m) => {
+                  const count = displayCounts[m.id] || 0;
+                  const pct = Math.round((count / totalForBars) * 100);
+                  return (
+                    <View key={m.id} style={{ gap: 4 }}>
+                      <View style={styles.barLabelRow}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+                          <View style={[styles.moodDot, { backgroundColor: m.color }]} />
+                          <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>
+                            {m.label}
+                          </Text>
+                        </View>
+                        <Text
+                          style={{
+                            color: theme.muted,
+                            fontSize: 12,
+                            fontVariant: ["tabular-nums"],
+                          }}
+                        >
+                          {count} ({pct}%)
+                        </Text>
+                      </View>
+                      <View style={[styles.barTrack, { backgroundColor: theme.bg }]}>
+                        <View
+                          style={[
+                            styles.barFill,
+                            { width: `${pct}%`, backgroundColor: m.color },
+                          ]}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+
+          {recentMoods.length > 0 && (
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <View style={styles.cardHeader}>
+                <Text style={[styles.cardTitle, { color: theme.text }]}>
+                  Recent Check-ins
+                </Text>
+                <Text
+                  style={{
+                    color: theme.muted,
+                    fontSize: 12.5,
+                    fontVariant: ["tabular-nums"],
+                  }}
+                >
+                  {moodEntries.length} total
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.groupedList,
+                  { borderColor: theme.border, backgroundColor: theme.bg },
+                ]}
+              >
+                {recentMoods.map((entry, idx) => {
+                  const opt = MOOD_OPTIONS.find((m) => m.id === entry.mood);
+                  const dateLabel = new Date(entry.timestamp).toLocaleString([], {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  });
+                  return (
+                    <View
+                      key={entry.id}
+                      style={[
+                        styles.moodRowItem,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                      ]}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1, minWidth: 0 }}>
+                        <View
+                          style={[
+                            styles.moodDot,
+                            { backgroundColor: opt?.color ?? theme.accent },
+                          ]}
+                        />
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14 }}>
+                            {opt?.label ?? entry.mood}
+                          </Text>
+                          {entry.note ? (
+                            <Text
+                              style={{ color: theme.muted, fontSize: 12.5, marginTop: 1 }}
+                              numberOfLines={2}
+                            >
+                              {entry.note}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      <Text
+                        style={{
+                          color: theme.muted,
+                          fontSize: 12,
+                          fontVariant: ["tabular-nums"],
+                        }}
+                      >
+                        {dateLabel}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 3: Personal Memory ---
+  if (subPage === "memory") {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Personal Memory"
+            subtitle="Facts, goals, preferences, and past chat summaries Aira keeps in mind."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <View style={styles.cardHeader}>
+              <Text style={[styles.cardTitle, { color: theme.text }]}>
+                Add Memory
+              </Text>
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 12.5,
+                  fontVariant: ["tabular-nums"],
+                }}
+              >
+                {memories.length} saved
+              </Text>
+            </View>
+
+            <View style={styles.catRow}>
+              {MEMORY_CATEGORIES.map((cat) => {
+                const active = memoryCategory === cat;
+                return (
+                  <TouchableOpacity
+                    key={cat}
+                    activeOpacity={0.75}
+                    onPress={() => setMemoryCategory(cat)}
+                    style={[
+                      styles.catChip,
+                      {
+                        backgroundColor: active ? theme.accentSoft : "transparent",
+                        borderColor: active ? theme.accent : theme.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: active ? "700" : "500",
+                        color: active ? theme.accent : theme.muted,
+                        textTransform: "capitalize",
+                      }}
+                    >
+                      {cat}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.memoryInputRow}>
+              <TextInput
+                style={[
+                  styles.memoryInput,
+                  {
+                    backgroundColor: theme.bg,
+                    color: theme.text,
+                    borderColor: theme.border,
+                  },
+                ]}
+                placeholder="e.g., Preparing for finals, prefer concise replies"
+                placeholderTextColor={theme.muted}
+                value={memoryInput}
+                onChangeText={setMemoryInput}
+              />
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={handleSaveMemory}
+                disabled={!memoryInput.trim()}
+                style={[
+                  styles.addBtn,
+                  {
+                    backgroundColor: memoryInput.trim()
+                      ? theme.accent
+                      : theme.surfaceAlt,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: memoryInput.trim() ? "#FFFFFF" : theme.muted,
+                    fontWeight: "700",
+                    fontSize: 13.5,
+                  }}
+                >
+                  Save
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {memories.length > 0 && (
+              <View
+                style={[
+                  styles.groupedList,
+                  { borderColor: theme.border, backgroundColor: theme.bg },
+                ]}
+              >
+                {memories.map((mem, idx) => (
+                  <View
+                    key={mem.id}
+                    style={[
+                      styles.memoryItem,
+                      idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text
+                        style={{
+                          color: theme.warm,
+                          fontSize: 10.5,
+                          fontWeight: "700",
+                          textTransform: "uppercase",
+                          letterSpacing: 0.7,
+                        }}
+                      >
+                        {mem.category}
+                      </Text>
+                      <Text style={{ color: theme.text, fontSize: 13.5, lineHeight: 19 }}>
+                        {mem.fact}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => onDeleteMemory(mem.id)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
+                        Remove
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 4: Support & Helplines ---
+  if (subPage === "helplines") {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Support & Helplines"
+            subtitle="Free, confidential helplines. Tap any resource to call or open."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.crisisBg, borderColor: theme.crisisBorder },
+            ]}
+          >
+            <View style={{ gap: 8 }}>
+              {CRISIS_FALLBACK.resources.map((r) => (
+                <TouchableOpacity
+                  key={r.name}
+                  activeOpacity={0.78}
+                  onPress={() => onOpenResource(r.contact)}
+                  style={[
+                    styles.resourceBtn,
+                    { backgroundColor: theme.surface, borderColor: theme.crisisBorder },
+                  ]}
+                >
+                  <Text style={[typo.rowTitle, { color: theme.text, fontSize: typo.scale(13.5), flexShrink: 1 }]}>
+                    {r.name}
+                  </Text>
+                  <Text style={[typo.mono, { color: theme.accent, fontWeight: "700", fontSize: typo.scale(12.5) }]}>
+                    {r.contact}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Root Calm & Insights Hub ---
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.bg }}
       contentContainerStyle={{
         paddingHorizontal: horizontalPad,
         paddingTop: 22,
-        paddingBottom: 32,
+        paddingBottom: 36,
         alignItems: "center",
       }}
       showsVerticalScrollIndicator={false}
@@ -148,117 +1107,33 @@ export function WellnessScreen({
       <View style={{ width: "100%", maxWidth, gap: 22 }}>
         <View style={{ gap: 4 }}>
           <Text
-            style={[
-              styles.pageTitle,
-              {
-                color: theme.text,
-                fontFamily: serifFont,
-                fontSize: isCompact ? 26 : isTablet ? 34 : 30,
-              },
-            ]}
+            style={[typo.pageTitle, { color: theme.text }]}
+            maxFontSizeMultiplier={1.25}
           >
-            Calm & Insights
+            Calm &amp; Insights
           </Text>
-          <Text style={[styles.pageSub, { color: theme.muted }]}>
-            Breathing, mood history, and what Aira remembers.
+          <Text style={[typo.bodySmall, { color: theme.muted }]}>
+            Breathing exercises, mood trends, memory, and support resources.
           </Text>
         </View>
 
-        <View
-          style={{
-            flexDirection: isTablet ? "row" : "column",
-            gap: 18,
-            alignItems: isTablet ? "stretch" : undefined,
-          }}
-        >
-        {/* Box Breathing */}
-        <View
+        {/* Quick 7-Day Mood Glance */}
+        <TouchableOpacity
+          activeOpacity={0.78}
+          onPress={() => setSubPage("moods")}
           style={[
             styles.card,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-              flex: isTablet ? 1 : undefined,
-            },
-          ]}
-        >
-          <View>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>
-              Box Breathing · 4-4-4-4
-            </Text>
-            <Text style={{ color: theme.muted, fontSize: 13, marginTop: 2 }}>
-              Four-second counts: inhale, hold, exhale, rest.
-            </Text>
-          </View>
-
-          <View style={styles.orbArea}>
-            <Animated.View
-              style={[
-                styles.breathRing,
-                {
-                  backgroundColor: theme.accentSoft,
-                  transform: [{ scale: scaleAnim }],
-                },
-              ]}
-            >
-              <View style={[styles.breathCore, { backgroundColor: theme.accent }]}>
-                <Text style={styles.breathLabel}>
-                  {breathing ? PHASES[phaseIdx].label : "Ready"}
-                </Text>
-              </View>
-            </Animated.View>
-          </View>
-
-          <TouchableOpacity
-            activeOpacity={0.82}
-            onPress={() => setBreathing((prev) => !prev)}
-            style={[
-              styles.primaryBtn,
-              { backgroundColor: breathing ? theme.surfaceAlt : theme.accent },
-            ]}
-          >
-            <Text
-              style={{
-                color: breathing ? theme.text : "#FFFFFF",
-                fontWeight: "700",
-                fontSize: 14.5,
-              }}
-            >
-              {breathing ? "Stop Exercise" : "Begin Exercise"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Mood Patterns & Reflection */}
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.surface,
-              borderColor: theme.border,
-              flex: isTablet ? 1 : undefined,
-            },
+            { backgroundColor: theme.surface, borderColor: theme.border },
           ]}
         >
           <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>
-              Mood Patterns
+            <Text style={[styles.sectionLabel, { color: theme.muted, paddingHorizontal: 0 }]}>
+              THIS WEEK
             </Text>
-            <TouchableOpacity activeOpacity={0.75} onPress={onRefreshInsights}>
-              <Text style={{ color: theme.accent, fontWeight: "600", fontSize: 13 }}>
-                Refresh
-              </Text>
-            </TouchableOpacity>
+            <Text style={{ color: theme.accent, fontSize: 12.5, fontWeight: "600" }}>
+              Details ›
+            </Text>
           </View>
-
-          <Text style={{ color: theme.text, fontSize: 14, lineHeight: 20 }}>
-            {insights?.summary ??
-              (moodEntries.length > 0
-                ? `${moodEntries.length} check-ins logged on this device.`
-                : "No check-ins yet. Log how you feel on the Today tab.")}
-          </Text>
-
-          {/* 7-day strip */}
           <View style={styles.weekStrip}>
             {last7Days.map((d) => (
               <View key={d.key} style={styles.weekDay}>
@@ -282,302 +1157,95 @@ export function WellnessScreen({
               </View>
             ))}
           </View>
+        </TouchableOpacity>
 
-          {Object.keys(displayCounts).length > 0 && (
-            <View style={{ gap: 9, marginTop: 4 }}>
-              {MOOD_OPTIONS.filter((m) => displayCounts[m.id]).map((m) => {
-                const count = displayCounts[m.id] || 0;
-                const pct = Math.round((count / totalForBars) * 100);
-                return (
-                  <View key={m.id} style={{ gap: 4 }}>
-                    <View style={styles.barLabelRow}>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-                        <View style={[styles.moodDot, { backgroundColor: m.color }]} />
-                        <Text style={{ color: theme.text, fontSize: 13, fontWeight: "600" }}>
-                          {m.label}
-                        </Text>
-                      </View>
-                      <Text
-                        style={{
-                          color: theme.muted,
-                          fontSize: 12,
-                          fontVariant: ["tabular-nums"],
-                        }}
-                      >
-                        {count} ({pct}%)
-                      </Text>
-                    </View>
-                    <View style={[styles.barTrack, { backgroundColor: theme.bg }]}>
-                      <View
-                        style={[
-                          styles.barFill,
-                          { width: `${pct}%`, backgroundColor: m.color },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-        </View>
-        </View>
-
-        {/* Companion Memory */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: theme.surface, borderColor: theme.border },
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: theme.text }]}>
-              Personal Memory
-            </Text>
-            <Text
-              style={{
-                color: theme.muted,
-                fontSize: 12.5,
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {memories.length} saved
-            </Text>
-          </View>
-          <Text style={{ color: theme.muted, fontSize: 13, lineHeight: 18.5 }}>
-            Facts, goals, or preferences Aira keeps in mind across every conversation.
+        {/* Wellness Tools & Insights Menu */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: theme.muted }]}>
+            TOOLS &amp; INSIGHTS
           </Text>
-
-          <View style={styles.catRow}>
-            {MEMORY_CATEGORIES.map((cat) => {
-              const active = memoryCategory === cat;
-              return (
-                <TouchableOpacity
-                  key={cat}
-                  activeOpacity={0.75}
-                  onPress={() => setMemoryCategory(cat)}
-                  style={[
-                    styles.catChip,
-                    {
-                      backgroundColor: active ? theme.accentSoft : "transparent",
-                      borderColor: active ? theme.accent : theme.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: active ? "700" : "500",
-                      color: active ? theme.accent : theme.muted,
-                      textTransform: "capitalize",
-                    }}
-                  >
-                    {cat}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          <View style={styles.memoryInputRow}>
-            <TextInput
-              style={[
-                styles.memoryInput,
-                {
-                  backgroundColor: theme.bg,
-                  color: theme.text,
-                  borderColor: theme.border,
-                },
-              ]}
-              placeholder="e.g., Preparing for finals, prefer concise replies"
-              placeholderTextColor={theme.muted}
-              value={memoryInput}
-              onChangeText={setMemoryInput}
-            />
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={handleSaveMemory}
-              disabled={!memoryInput.trim()}
-              style={[
-                styles.addBtn,
-                {
-                  backgroundColor: memoryInput.trim()
-                    ? theme.accent
-                    : theme.surfaceAlt,
-                },
-              ]}
-            >
-              <Text
-                style={{
-                  color: memoryInput.trim() ? "#FFFFFF" : theme.muted,
-                  fontWeight: "700",
-                  fontSize: 13.5,
-                }}
-              >
-                Save
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {memories.length > 0 && (
-            <View
-              style={[
-                styles.groupedList,
-                { borderColor: theme.border, backgroundColor: theme.bg },
-              ]}
-            >
-              {memories.map((mem, idx) => (
-                <View
-                  key={mem.id}
-                  style={[
-                    styles.memoryItem,
-                    idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
-                  ]}
-                >
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text
-                      style={{
-                        color: theme.warm,
-                        fontSize: 10.5,
-                        fontWeight: "700",
-                        textTransform: "uppercase",
-                        letterSpacing: 0.7,
-                      }}
-                    >
-                      {mem.category}
-                    </Text>
-                    <Text style={{ color: theme.text, fontSize: 13.5, lineHeight: 19 }}>
-                      {mem.fact}
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={() => onDeleteMemory(mem.id)}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  >
-                    <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
-                      Remove
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          )}
-        </View>
-
-        {/* Recent Check-ins */}
-        {recentMoods.length > 0 && (
           <View
             style={[
-              styles.card,
+              styles.groupBox,
               { backgroundColor: theme.surface, borderColor: theme.border },
             ]}
           >
-            <View style={styles.cardHeader}>
-              <Text style={[styles.cardTitle, { color: theme.text }]}>
-                Recent Check-ins
-              </Text>
-              <Text
-                style={{
-                  color: theme.muted,
-                  fontSize: 12.5,
-                  fontVariant: ["tabular-nums"],
-                }}
-              >
-                {moodEntries.length} total
-              </Text>
-            </View>
-            <View
-              style={[
-                styles.groupedList,
-                { borderColor: theme.border, backgroundColor: theme.bg },
-              ]}
-            >
-              {recentMoods.map((entry, idx) => {
-                const opt = MOOD_OPTIONS.find((m) => m.id === entry.mood);
-                const dateLabel = new Date(entry.timestamp).toLocaleString([], {
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                });
-                return (
-                  <View
-                    key={entry.id}
-                    style={[
-                      styles.moodRowItem,
-                      idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
-                    ]}
-                  >
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 9, flex: 1 }}>
-                      <View
-                        style={[
-                          styles.moodDot,
-                          { backgroundColor: opt?.color ?? theme.accent },
-                        ]}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14 }}>
-                          {opt?.label ?? entry.mood}
-                        </Text>
-                        {entry.note ? (
-                          <Text
-                            style={{ color: theme.muted, fontSize: 12.5, marginTop: 1 }}
-                            numberOfLines={2}
-                          >
-                            {entry.note}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    <Text
-                      style={{
-                        color: theme.muted,
-                        fontSize: 12,
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      {dateLabel}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
+            <WellnessMenuRow
+              title="Box Breathing · 4-4-4-4"
+              subtitle="Guided 4-second inhale, hold, exhale, rest"
+              accentColor={theme.accent}
+              onPress={() => setSubPage("breathing")}
+              theme={theme}
+              typo={typo}
+            />
+            <WellnessMenuRow
+              title="5-4-3-2-1 Grounding Reset"
+              subtitle="Interactive 60-second sensory calm for overwhelm"
+              accentColor={theme.warm}
+              onPress={() => setSubPage("grounding")}
+              theme={theme}
+              typo={typo}
+              bordered
+            />
+            {weeklyDigest && (
+              <WellnessMenuRow
+                title="Weekly Reflection Digest"
+                subtitle={`${weeklyDigest.windowLabel} · ${weeklyDigest.activeDays}/7 active days`}
+                badge="7d"
+                onPress={() => setSubPage("digest")}
+                theme={theme}
+                typo={typo}
+                bordered
+              />
+            )}
+            <WellnessMenuRow
+              title="Mood Patterns & Check-ins"
+              subtitle={
+                moodEntries.length > 0
+                  ? `${moodEntries.length} check-in${moodEntries.length === 1 ? "" : "s"} logged · breakdown & history`
+                  : "Track how you feel over time"
+              }
+              badge={moodEntries.length > 0 ? String(moodEntries.length) : undefined}
+              onPress={() => setSubPage("moods")}
+              theme={theme}
+              typo={typo}
+              bordered
+            />
+            <WellnessMenuRow
+              title="Personal Memory"
+              subtitle={
+                memories.length > 0
+                  ? `${memories.length} saved facts & past chat context`
+                  : "Add facts, goals, or preferences for Aira"
+              }
+              badge={memories.length > 0 ? String(memories.length) : undefined}
+              onPress={() => setSubPage("memory")}
+              theme={theme}
+              typo={typo}
+              bordered
+            />
           </View>
-        )}
+        </View>
 
-        {/* Support & Helplines */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: theme.crisisBg, borderColor: theme.crisisBorder },
-          ]}
-        >
-          <Text style={[styles.cardTitle, { color: theme.text }]}>
-            Support & Helplines
+        {/* Support & Crisis Resources */}
+        <View style={styles.section}>
+          <Text style={[typo.sectionLabel, { color: theme.muted, paddingHorizontal: 2 }]}>
+            SUPPORT
           </Text>
-          <Text style={{ color: theme.muted, fontSize: 13.5, lineHeight: 19 }}>
-            Free, confidential helplines. Tap to call or open.
-          </Text>
-          <View style={{ gap: 8, marginTop: 2 }}>
-            {CRISIS_FALLBACK.resources.map((r) => (
-              <TouchableOpacity
-                key={r.name}
-                activeOpacity={0.78}
-                onPress={() => onOpenResource(r.contact)}
-                style={[
-                  styles.resourceBtn,
-                  { backgroundColor: theme.surface, borderColor: theme.crisisBorder },
-                ]}
-              >
-                <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13.5 }}>
-                  {r.name}
-                </Text>
-                <Text style={{ color: theme.accent, fontWeight: "600", fontSize: 13 }}>
-                  {r.contact}
-                </Text>
-              </TouchableOpacity>
-            ))}
+          <View
+            style={[
+              styles.groupBox,
+              { backgroundColor: theme.crisisBg, borderColor: theme.crisisBorder },
+            ]}
+          >
+            <WellnessMenuRow
+              title="Support & Helplines"
+              subtitle="Free, confidential 24/7 crisis resources"
+              accentColor={theme.warm}
+              onPress={() => setSubPage("helplines")}
+              theme={theme}
+              typo={typo}
+            />
           </View>
         </View>
       </View>
@@ -587,7 +1255,36 @@ export function WellnessScreen({
 
 const styles = StyleSheet.create({
   pageTitle: { fontSize: 30, fontWeight: "700", letterSpacing: -0.5 },
+  subPageTitle: { fontSize: 26, fontWeight: "700", letterSpacing: -0.4 },
   pageSub: { fontSize: 14, lineHeight: 20 },
+  backRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    paddingVertical: 2,
+  },
+  section: { gap: 8 },
+  sectionLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 1,
+    paddingHorizontal: 2,
+  },
+  groupBox: {
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  menuRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    minHeight: 58,
+  },
   card: {
     borderRadius: 18,
     borderWidth: 1,
@@ -599,49 +1296,39 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  cardTitle: { fontSize: 16, fontWeight: "700", letterSpacing: -0.2 },
+  cardTitle: { fontSize: 16.5, fontWeight: "700", letterSpacing: -0.2 },
   orbArea: {
-    height: 156,
-    justifyContent: "center",
+    height: 200,
     alignItems: "center",
+    justifyContent: "center",
   },
   breathRing: {
-    width: 106,
-    height: 106,
-    borderRadius: 53,
-    justifyContent: "center",
+    width: 126,
+    height: 126,
+    borderRadius: 63,
     alignItems: "center",
+    justifyContent: "center",
   },
   breathCore: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    justifyContent: "center",
+    width: 82,
+    height: 82,
+    borderRadius: 41,
     alignItems: "center",
+    justifyContent: "center",
   },
-  breathLabel: {
-    color: "#FFFFFF",
-    fontWeight: "700",
-    fontSize: 13.5,
-  },
+  breathLabel: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
   primaryBtn: {
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: 12,
     alignItems: "center",
-    minHeight: 46,
-    justifyContent: "center",
   },
-  moodDot: { width: 8, height: 8, borderRadius: 4 },
   weekStrip: {
     flexDirection: "row",
     justifyContent: "space-between",
     paddingVertical: 6,
     paddingHorizontal: 4,
   },
-  weekDay: {
-    alignItems: "center",
-    gap: 6,
-  },
+  weekDay: { alignItems: "center", gap: 6 },
   weekDot: {
     width: 14,
     height: 14,
@@ -653,70 +1340,62 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  barTrack: {
-    height: 7,
-    borderRadius: 99,
-    overflow: "hidden",
-  },
-  barFill: {
-    height: "100%",
-    borderRadius: 99,
-  },
-  catRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
+  moodDot: { width: 8, height: 8, borderRadius: 4 },
+  barTrack: { height: 7, borderRadius: 4, overflow: "hidden" },
+  barFill: { height: "100%", borderRadius: 4 },
+  catRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   catChip: {
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 99,
     borderWidth: 1,
   },
-  memoryInputRow: {
-    flexDirection: "row",
-    gap: 8,
-    alignItems: "center",
-  },
+  memoryInputRow: { flexDirection: "row", gap: 8, alignItems: "center" },
   memoryInput: {
     flex: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    borderRadius: 12,
+    minWidth: 0,
     borderWidth: 1,
-    fontSize: 13.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
   },
   addBtn: {
     paddingHorizontal: 16,
     paddingVertical: 11,
     borderRadius: 12,
-    justifyContent: "center",
-    alignItems: "center",
-    minHeight: 42,
+    flexShrink: 0,
   },
   groupedList: {
-    borderRadius: 12,
     borderWidth: 1,
+    borderRadius: 12,
     overflow: "hidden",
   },
   memoryItem: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   moodRowItem: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   resourceBtn: {
-    padding: 12,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderRadius: 12,
     borderWidth: 1,
-    gap: 3,
   },
 });

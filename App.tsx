@@ -1,8 +1,10 @@
 import React, { Component, ReactNode, useEffect, useRef, useState } from "react";
 import {
+  AppState,
   Linking,
   Platform,
   SafeAreaView,
+  Share,
   StatusBar,
   StyleSheet,
   Text,
@@ -16,24 +18,35 @@ import {
   AiEngineMode,
   BackendHealth,
   BackendInsights,
+  changeAccountPassword,
   checkBackendHealth,
   clearRemoteHistory,
+  clearRemoteMemories,
   clearRemoteMoods,
   CompanionMemory,
   CompanionPersona,
   deleteCompanionMemory,
   deleteRemoteJournalEntry,
+  deleteUserAccount,
+  estimateLocalStorageUsage,
   fetchBackendInsights,
   fetchModelManifest,
   fetchRemoteHistory,
   fetchRemoteJournal,
   fetchRemoteMemories,
+  fetchRemoteProfile,
+  fetchUserStorageUsage,
   loadAppPreferences,
   loadLocalMemories,
+  ModelManifest,
   pushJournalEntries,
   saveAppPreferences,
+  saveLocalMemories,
+  saveRemoteProfile,
   sendMessageToServer,
   syncMoodsToBackend,
+  updateAccountDisplayName,
+  UserStorageUsage,
 } from "./src/api";
 import {
   AuthSession,
@@ -46,11 +59,31 @@ import {
   createSessionFromMessages,
   loadChatSessions,
   saveChatSessions,
+  shouldArchiveOnReturn,
+  summarizeConversationForMemory,
 } from "./src/chatHistoryStorage";
+import {
+  disableAppLock,
+  hasAppLockPin,
+  loadAppLockPrefs,
+  setAppLockPin,
+  verifyAppLockPin,
+} from "./src/appLockStorage";
+import { AppLockOverlay } from "./src/components/AppLockOverlay";
 import { ScreenView } from "./src/components/ScreenView";
+import { SplashScreen } from "./src/components/SplashScreen";
 import { TabBar } from "./src/components/TabBar";
 import { getOrCreateDeviceId } from "./src/deviceId";
 import { useAppNavigation } from "./src/navigation";
+import {
+  getTodayKey,
+  isReminderDueToday,
+  loadReminderPrefs,
+  REMINDER_SLOTS,
+  ReminderPrefs,
+  saveReminderPrefs,
+} from "./src/reminderStorage";
+import { buildWeeklyDigest } from "./src/weeklyDigest";
 import {
   JournalEntry,
   loadJournalEntries,
@@ -59,9 +92,12 @@ import {
 } from "./src/journalStorage";
 import {
   downloadModel,
+  DownloadProgressInfo,
   flushSyncQueue,
+  getPendingDownloadSnapshot,
   loadLocalHistory,
   loadLocalModel,
+  pauseModelDownload,
   saveLocalHistory,
   sendMessageLocal,
   StoredMessage,
@@ -73,11 +109,19 @@ import {
   MoodId,
   saveMoodEntries,
 } from "./src/moodStorage";
+import {
+  createDefaultProfile,
+  loadUserProfile,
+  needsProfileSetupPrompt,
+  UserProfile,
+} from "./src/profileStorage";
 import { AuthScreen } from "./src/screens/AuthScreen";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { HistoryScreen } from "./src/screens/HistoryScreen";
 import { HomeScreen, ModelStatus } from "./src/screens/HomeScreen";
 import { JournalScreen } from "./src/screens/JournalScreen";
+import { ModelSelectionScreen } from "./src/screens/ModelSelectionScreen";
+import { OnboardingScreen } from "./src/screens/OnboardingScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
 import { WellnessScreen } from "./src/screens/WellnessScreen";
 import { darkTheme, lightTheme, ThemeMode } from "./src/theme";
@@ -170,17 +214,30 @@ function AppRoot() {
   const { activeTab, subScreen, visitedTabs, navigate, goBack } =
     useAppNavigation("home");
   const showChatHistory = activeTab === "chat" && subScreen === "history";
+  const [showSplash, setShowSplash] = useState(true);
   const [authChecked, setAuthChecked] = useState(false);
+  const [profileChecked, setProfileChecked] = useState(false);
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
   const [guestMode, setGuestMode] = useState(false);
+  const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [editingProfile, setEditingProfile] = useState(false);
 
   // Non-blocking background model state (never blocks app launch)
   const [modelStatus, setModelStatus] = useState<ModelStatus>("verifying");
   const [installedModelVersion, setInstalledModelVersion] = useState("v1");
+  const [serverManifest, setServerManifest] = useState<ModelManifest | null>(null);
+  const [loadingManifest, setLoadingManifest] = useState(false);
   const [serverActiveModel, setServerActiveModel] =
     useState<ActiveModelInfo | null>(null);
   const [modelSizeMB, setModelSizeMB] = useState<number | null>(null);
   const [progress, setProgress] = useState(0);
+  const [progressInfo, setProgressInfo] = useState<DownloadProgressInfo | null>(null);
+  const [downloadingVersion, setDownloadingVersion] = useState("v1");
+  const [pausedDownloadPercent, setPausedDownloadPercent] = useState<number | null>(null);
+  const [modelChoiceDone, setModelChoiceDone] = useState(false);
+  const [pickingModel, setPickingModel] = useState(false);
+  const downloadInFlightRef = useRef(false);
+  const manualPauseRef = useRef(false);
 
   const availableModelUpdate =
     serverActiveModel && serverActiveModel.version !== installedModelVersion
@@ -206,98 +263,232 @@ function AppRoot() {
   const [moodEntries, setMoodEntries] = useState<MoodEntry[]>([]);
   const [memories, setMemories] = useState<CompanionMemory[]>([]);
   const [insights, setInsights] = useState<BackendInsights | null>(null);
+  const [storageUsage, setStorageUsage] = useState<UserStorageUsage | null>(null);
+  const [appLockEnabled, setAppLockEnabled] = useState(false);
+  const [appLocked, setAppLocked] = useState(false);
+  const [settingUpPin, setSettingUpPin] = useState(false);
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPrefs>({
+    enabled: false,
+    slot: "evening",
+  });
+  const appLockEnabledRef = useRef(appLockEnabled);
+  appLockEnabledRef.current = appLockEnabled;
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [streamingText, setStreamingText] = useState("");
 
   const streamBufferRef = useRef("");
   const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const sessionsRef = useRef(sessions);
+  sessionsRef.current = sessions;
+  const thinkingRef = useRef(thinking);
+  thinkingRef.current = thinking;
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const userIdRef = useRef(userId);
+  userIdRef.current = userId;
+  const backgroundedAtRef = useRef<number | null>(null);
+
+  const archiveMessagesToMemory = async (
+    convoMessages: StoredMessage[],
+    existingSessions: ChatSession[],
+    targetUserId: string | null,
+  ): Promise<ChatSession[]> => {
+    const archived = createSessionFromMessages(convoMessages);
+    if (!archived) return existingSessions;
+
+    const memorySummary = summarizeConversationForMemory(convoMessages);
+    const updatedSessions: ChatSession[] = [
+      { ...archived, memorized: Boolean(memorySummary) },
+      ...existingSessions,
+    ];
+    setSessions(updatedSessions);
+    await saveChatSessions(updatedSessions);
+
+    if (memorySummary && targetUserId) {
+      addCompanionMemory(targetUserId, memorySummary, "context")
+        .then((updatedMemories) => setMemories(updatedMemories))
+        .catch(() => {});
+    }
+
+    return updatedSessions;
+  };
 
   useEffect(() => {
     (async () => {
-      const [
-        id,
-        savedAuth,
-        savedMessages,
-        savedSessions,
-        savedMoods,
-        savedMemories,
-        savedJournal,
-        prefs,
-      ] = await Promise.all([
-        getOrCreateDeviceId(),
-        loadAuthSession(),
-        loadLocalHistory(),
-        loadChatSessions(),
-        loadMoodEntries(),
-        loadLocalMemories(),
-        loadJournalEntries(),
-        loadAppPreferences(),
-      ]);
-
-      setDeviceId(id);
-      if (savedAuth) setAuthSession(savedAuth);
-      if (savedMessages.length > 0) setMessages(savedMessages);
-      if (savedSessions.length > 0) setSessions(savedSessions);
-      if (savedMoods.length > 0) setMoodEntries(savedMoods);
-      if (savedMemories.length > 0) setMemories(savedMemories);
-      if (savedJournal.length > 0) setJournalEntries(savedJournal);
-      setEngineMode(prefs.engineMode);
-      setPersona(prefs.persona);
-      setAuthChecked(true);
-
-      const effectiveUserId = savedAuth?.user.id ?? id;
-
-      // 1. Background backend check & sync (non-blocking)
-      checkBackendHealth().then((health) => {
-        setBackendHealth(health);
-        if (health.online) {
-          flushSyncQueue(effectiveUserId);
-          if (savedMoods.length > 0) syncMoodsToBackend(effectiveUserId, savedMoods);
-          if (savedJournal.length > 0) pushJournalEntries(effectiveUserId, savedJournal);
-          fetchBackendInsights(effectiveUserId).then((res) => {
-            if (res) setInsights(res);
-          });
-          fetchRemoteMemories(effectiveUserId).then((merged) => {
-            if (merged) setMemories(merged);
-          });
-          fetchRemoteJournal(effectiveUserId).then((remote) => {
-            if (remote) {
-              const merged = mergeJournalEntries(savedJournal, remote);
-              setJournalEntries(merged);
-              saveJournalEntries(merged);
-            }
-          });
-          fetchModelManifest().then((manifest) => {
-            if (manifest?.active_model) {
-              setServerActiveModel(manifest.active_model);
-            }
-          });
-        }
-      });
-
-      // 2. Background local model verification & loading (non-blocking)
-      if (Platform.OS === "web") {
-        setModelStatus("not_downloaded");
-        return;
-      }
-
-      setModelStatus("verifying");
       try {
-        const { valid, sizeMB, version } = await verifyLocalModel();
-        setInstalledModelVersion(version);
-        if (sizeMB > 0) setModelSizeMB(sizeMB);
+        const [
+          id,
+          savedAuth,
+          savedMessages,
+          savedSessions,
+          savedMoods,
+          savedMemories,
+          savedJournal,
+          prefs,
+          lockPrefs,
+          pinExists,
+          savedReminder,
+        ] = await Promise.all([
+          getOrCreateDeviceId(),
+          loadAuthSession(),
+          loadLocalHistory(),
+          loadChatSessions(),
+          loadMoodEntries(),
+          loadLocalMemories(),
+          loadJournalEntries(),
+          loadAppPreferences(),
+          loadAppLockPrefs(),
+          hasAppLockPin(),
+          loadReminderPrefs(),
+        ]);
 
-        if (valid) {
-          setModelStatus("loading");
-          await loadLocalModel();
-          setModelStatus("ready");
+        const lockOn = lockPrefs.enabled && pinExists;
+        setAppLockEnabled(lockOn);
+        if (lockOn) setAppLocked(true);
+        setReminderPrefs(savedReminder);
+
+        setDeviceId(id);
+        if (savedAuth) setAuthSession(savedAuth);
+        const effectiveUserId = savedAuth?.user.id ?? id;
+
+        // Roll over any finished conversation from the previous app session
+        // into Chat History + Companion Memory so the user starts fresh.
+        const previousSession = createSessionFromMessages(savedMessages);
+        let initialSessions = savedSessions;
+        let memorySyncPromise: Promise<unknown> = Promise.resolve();
+
+        if (previousSession) {
+          const memorySummary = summarizeConversationForMemory(savedMessages);
+          initialSessions = [
+            { ...previousSession, memorized: Boolean(memorySummary) },
+            ...savedSessions,
+          ];
+          setSessions(initialSessions);
+          const fresh = [createWelcomeMessage()];
+          setMessages(fresh);
+          await Promise.all([
+            saveChatSessions(initialSessions),
+            saveLocalHistory(fresh),
+          ]);
+          if (memorySummary) {
+            memorySyncPromise = addCompanionMemory(
+              effectiveUserId,
+              memorySummary,
+              "context",
+            )
+              .then((updatedMemories) => setMemories(updatedMemories))
+              .catch(() => {});
+          }
         } else {
+          if (savedSessions.length > 0) setSessions(savedSessions);
+          if (savedMessages.length > 0) setMessages(savedMessages);
+        }
+
+        if (savedMoods.length > 0) setMoodEntries(savedMoods);
+        if (savedMemories.length > 0) setMemories(savedMemories);
+        if (savedJournal.length > 0) setJournalEntries(savedJournal);
+        setEngineMode(prefs.engineMode);
+        setPersona(prefs.persona);
+        if (prefs.modelChoiceDone) setModelChoiceDone(true);
+        const savedProfile = await loadUserProfile(effectiveUserId);
+        setUserProfile(savedProfile);
+        if (savedProfile?.onboardingCompleted) {
+          setModelChoiceDone(true);
+        }
+        setProfileChecked(true);
+        setAuthChecked(true);
+
+        // 1. Background backend check & sync (non-blocking)
+        checkBackendHealth().then((health) => {
+          setBackendHealth(health);
+          if (health.online) {
+            flushSyncQueue(effectiveUserId);
+            if (savedMoods.length > 0) syncMoodsToBackend(effectiveUserId, savedMoods);
+            if (savedJournal.length > 0) pushJournalEntries(effectiveUserId, savedJournal);
+            if (savedProfile) saveRemoteProfile(effectiveUserId, savedProfile);
+            fetchRemoteProfile(effectiveUserId).then((remoteProf) => {
+              if (remoteProf) {
+                setUserProfile(remoteProf);
+                if (remoteProf.onboardingCompleted) {
+                  setModelChoiceDone(true);
+                }
+                if (remoteProf.supportStyle && remoteProf.onboardingCompleted) {
+                  setPersona(remoteProf.supportStyle);
+                }
+              }
+            });
+            fetchBackendInsights(effectiveUserId).then((res) => {
+              if (res) setInsights(res);
+            });
+            fetchUserStorageUsage(effectiveUserId).then((usage) => {
+              if (usage) setStorageUsage(usage);
+            });
+            memorySyncPromise.finally(() => {
+              fetchRemoteMemories(effectiveUserId).then((merged) => {
+                if (merged) setMemories(merged);
+              });
+            });
+            fetchRemoteJournal(effectiveUserId).then((remote) => {
+              if (remote) {
+                const merged = mergeJournalEntries(savedJournal, remote);
+                setJournalEntries(merged);
+                saveJournalEntries(merged);
+              }
+            });
+            setLoadingManifest(true);
+            fetchModelManifest()
+              .then((manifest) => {
+                if (manifest) {
+                  setServerManifest(manifest);
+                  if (manifest.active_model) {
+                    setServerActiveModel(manifest.active_model);
+                  }
+                }
+              })
+              .finally(() => setLoadingManifest(false));
+          }
+        });
+
+        // 2. Background local model verification & auto-resume pending download
+        if (Platform.OS === "web") {
           setModelStatus("not_downloaded");
+          return;
+        }
+
+        setModelStatus("verifying");
+        try {
+          const pending = await getPendingDownloadSnapshot();
+          const { valid, sizeMB, version } = await verifyLocalModel();
+          setInstalledModelVersion(version);
+          if (sizeMB > 0) setModelSizeMB(sizeMB);
+
+          if (pending && (!valid || pending.version !== version)) {
+            setModelChoiceDone(true);
+            setDownloadingVersion(pending.version);
+            setPausedDownloadPercent(pending.percent);
+            setProgress(pending.percent);
+            setModelStatus("not_downloaded");
+            // Automatically resume unfinished background download
+            startDownloadTask(pending.version);
+          } else if (valid) {
+            setModelChoiceDone(true);
+            setModelStatus("loading");
+            await loadLocalModel();
+            setModelStatus("ready");
+          } else {
+            setModelStatus("not_downloaded");
+          }
+        } catch (err) {
+          console.error("Local model init failed:", err);
+          setModelStatus("error");
         }
       } catch (err) {
-        console.error("Local model init failed:", err);
-        setModelStatus("error");
+        console.error("App boot error:", err);
+        setProfileChecked(true);
+        setAuthChecked(true);
       }
     })();
   }, []);
@@ -307,13 +498,19 @@ function AppRoot() {
     setAuthSession(session);
     setGuestMode(false);
     const uid = session.user.id;
+    const localProf = await loadUserProfile(uid);
+    if (localProf) setUserProfile(localProf);
+
     flushSyncQueue(uid);
     if (moodEntries.length > 0) syncMoodsToBackend(uid, moodEntries);
     if (journalEntries.length > 0) pushJournalEntries(uid, journalEntries);
-    const [res, mergedMemories, remoteJournal] = await Promise.all([
+    if (localProf) saveRemoteProfile(uid, localProf);
+
+    const [res, mergedMemories, remoteJournal, remoteProf] = await Promise.all([
       fetchBackendInsights(uid),
       fetchRemoteMemories(uid),
       fetchRemoteJournal(uid),
+      fetchRemoteProfile(uid),
     ]);
     if (res) setInsights(res);
     if (mergedMemories) setMemories(mergedMemories);
@@ -322,42 +519,293 @@ function AppRoot() {
       setJournalEntries(merged);
       saveJournalEntries(merged);
     }
+    if (remoteProf) {
+      setUserProfile(remoteProf);
+      setPersona(remoteProf.supportStyle);
+      saveAppPreferences({ persona: remoteProf.supportStyle });
+    } else if (!localProf) {
+      setUserProfile(null);
+    }
+    setProfileChecked(true);
   };
 
   const handleSignOut = async () => {
     await clearAuthSession();
     setAuthSession(null);
     setGuestMode(false);
+    setEditingProfile(false);
+    setStorageUsage(null);
+    if (deviceId) {
+      const devProf = await loadUserProfile(deviceId);
+      setUserProfile(devProf);
+    } else {
+      setUserProfile(null);
+    }
   };
 
-  const handleDownloadModel = async () => {
-    if (modelStatus === "downloading") return;
-    setModelStatus("downloading");
-    setProgress(0);
+  const handleUpdateDisplayName = async (nextName: string) => {
+    const clean = nextName.trim();
+    if (!clean || !authSession) return;
+    const updatedUser = await updateAccountDisplayName(clean);
+    const nextSession: AuthSession = { ...authSession, user: updatedUser };
+    setAuthSession(nextSession);
+    await saveAuthSession(nextSession);
+  };
+
+  const handleChangePassword = async (
+    currentPassword: string,
+    newPassword: string,
+  ) => {
+    await changeAccountPassword(currentPassword, newPassword);
+  };
+
+  const handleExportUserData = async () => {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      account: authSession?.user ?? { id: userId, mode: "guest" },
+      profile: userProfile,
+      memories,
+      mood_checkins: moodEntries,
+      journal_entries: journalEntries,
+      active_chat: messages,
+      archived_chats: sessions,
+    };
+    await Share.share({
+      title: "Aira Personal Data Export",
+      message: JSON.stringify(payload, null, 2),
+    });
+  };
+
+  const handleClearMemories = async () => {
+    setMemories([]);
+    await saveLocalMemories([]);
+    if (userId) {
+      await clearRemoteMemories(userId);
+      fetchUserStorageUsage(userId).then((u) => {
+        if (u) setStorageUsage(u);
+      });
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (authSession) {
+      await deleteUserAccount();
+    }
+    const fresh = [createWelcomeMessage()];
+    setMessages(fresh);
+    setSessions([]);
+    setMoodEntries([]);
+    setJournalEntries([]);
+    setMemories([]);
+    setInsights(null);
+    setStorageUsage(null);
+    setUserProfile(null);
+    await Promise.all([
+      saveLocalHistory(fresh),
+      saveChatSessions([]),
+      saveMoodEntries([]),
+      saveJournalEntries([]),
+      saveLocalMemories([]),
+      clearAuthSession(),
+    ]);
+    setAuthSession(null);
+    setGuestMode(false);
+    setEditingProfile(false);
+  };
+
+  const handleCompleteOnboarding = async (nextProfile: UserProfile) => {
+    if (!userId) return;
+    setEditingProfile(false);
+    const completedProfile: UserProfile = {
+      ...nextProfile,
+      onboardingCompleted: true,
+      onboardingSkipped: false,
+      updatedAt: new Date().toISOString(),
+    };
+    setPersona(completedProfile.supportStyle);
+    await saveAppPreferences({ persona: completedProfile.supportStyle });
+    const saved = await saveRemoteProfile(userId, completedProfile);
+    setUserProfile(saved);
+
+    if (messages.length === 1 && messages[0]?.id === "welcome" && completedProfile.preferredName) {
+      const personalized: StoredMessage[] = [
+        {
+          ...messages[0],
+          content: `Hey ${completedProfile.preferredName}. I've noted what you shared so we can pick up naturally. What's on your mind today?`,
+        },
+      ];
+      setMessages(personalized);
+      await saveLocalHistory(personalized);
+    }
+  };
+
+  const handleSkipOnboarding = async () => {
+    if (editingProfile) {
+      setEditingProfile(false);
+      return;
+    }
+    if (!userId) return;
+    const base = userProfile ?? createDefaultProfile("");
+    const skippedProfile: UserProfile = {
+      ...base,
+      onboardingCompleted: true,
+      onboardingSkipped: true,
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await saveRemoteProfile(userId, skippedProfile);
+    setUserProfile(saved);
+  };
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "background" || nextState === "inactive") {
+        if (backgroundedAtRef.current === null) {
+          backgroundedAtRef.current = Date.now();
+        }
+        return;
+      }
+
+      if (nextState === "active") {
+        const bgAt = backgroundedAtRef.current;
+        backgroundedAtRef.current = null;
+
+        if (appLockEnabledRef.current && bgAt !== null && Date.now() - bgAt >= 60 * 1000) {
+          setAppLocked(true);
+        }
+
+        if (!downloadInFlightRef.current && !manualPauseRef.current) {
+          getPendingDownloadSnapshot().then((pending) => {
+            if (pending) {
+              startDownloadTask(pending.version);
+            }
+          });
+        }
+
+        if (
+          !thinkingRef.current &&
+          !inputRef.current.trim() &&
+          shouldArchiveOnReturn(messagesRef.current, bgAt)
+        ) {
+          const fresh = [createWelcomeMessage()];
+          archiveMessagesToMemory(
+            messagesRef.current,
+            sessionsRef.current,
+            userIdRef.current,
+          ).then(() => {
+            setMessages(fresh);
+            saveLocalHistory(fresh).catch(() => {});
+          });
+        }
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handleRefreshManifest = async () => {
+    if (loadingManifest) return;
+    setLoadingManifest(true);
     try {
-      const targetVersion =
-        serverActiveModel?.version ?? installedModelVersion ?? "v1";
-      const downloadedVersion = await downloadModel(setProgress, targetVersion);
+      const manifest = await fetchModelManifest();
+      if (manifest) {
+        setServerManifest(manifest);
+        if (manifest.active_model) {
+          setServerActiveModel(manifest.active_model);
+        }
+      }
+    } finally {
+      setLoadingManifest(false);
+    }
+  };
+
+  const startDownloadTask = async (versionOverride?: string) => {
+    if (downloadInFlightRef.current || Platform.OS === "web") return;
+    const targetVersion =
+      versionOverride ??
+      serverActiveModel?.version ??
+      installedModelVersion ??
+      "v1";
+
+    downloadInFlightRef.current = true;
+    manualPauseRef.current = false;
+    setDownloadingVersion(targetVersion);
+    setPausedDownloadPercent(null);
+    setModelStatus("downloading");
+
+    try {
+      const downloadedVersion = await downloadModel(
+        (pct, info) => {
+          setProgress(pct);
+          if (info) setProgressInfo(info);
+        },
+        targetVersion,
+      );
       const { sizeMB } = await verifyLocalModel(downloadedVersion);
       setInstalledModelVersion(downloadedVersion);
       if (sizeMB > 0) setModelSizeMB(sizeMB);
       setModelStatus("loading");
       await loadLocalModel();
       setModelStatus("ready");
+      setPausedDownloadPercent(null);
+      setProgressInfo(null);
     } catch (err) {
-      console.error("Download failed:", err);
-      setModelStatus("error");
+      if (err instanceof Error && err.message === "DOWNLOAD_PAUSED") {
+        const pending = await getPendingDownloadSnapshot();
+        setPausedDownloadPercent(pending?.percent ?? progress);
+        setModelStatus("not_downloaded");
+      } else {
+        console.error("Download failed:", err);
+        setModelStatus("error");
+      }
+    } finally {
+      downloadInFlightRef.current = false;
     }
+  };
+
+  const handleDownloadModel = async (versionOverride?: string) => {
+    await startDownloadTask(versionOverride);
+  };
+
+  const handlePauseModelDownload = async () => {
+    manualPauseRef.current = true;
+    const snap = await pauseModelDownload();
+    if (snap) {
+      setPausedDownloadPercent(snap.percent);
+      setProgress(snap.percent);
+    }
+    setModelStatus("not_downloaded");
+  };
+
+  const handleSelectAndDownloadModel = async (version: string) => {
+    setPickingModel(false);
+    setModelChoiceDone(true);
+    await saveAppPreferences({
+      selectedModelVersion: version,
+      modelChoiceDone: true,
+      engineMode: "local",
+    });
+    setEngineMode("local");
+
+    if (localModelReady && installedModelVersion === version) {
+      return;
+    }
+    // Kick off non-blocking background download so onboarding proceeds immediately
+    startDownloadTask(version);
+  };
+
+  const handleUseCloudOnly = async () => {
+    setPickingModel(false);
+    setModelChoiceDone(true);
+    setEngineMode("server");
+    await saveAppPreferences({
+      modelChoiceDone: true,
+      engineMode: "server",
+    });
   };
 
   const handleStartNewChat = async () => {
     if (thinking) return;
-    const archived = createSessionFromMessages(messages);
-    if (archived) {
-      const updated = [archived, ...sessions];
-      setSessions(updated);
-      await saveChatSessions(updated);
-    }
+    await archiveMessagesToMemory(messages, sessions, userId);
     const fresh = [createWelcomeMessage()];
     setMessages(fresh);
     await saveLocalHistory(fresh);
@@ -376,17 +824,17 @@ function AppRoot() {
   const handleResumeSession = async (session: ChatSession) => {
     if (thinking) return;
     const remaining = sessions.filter((s) => s.id !== session.id);
-    const archivedCurrent = createSessionFromMessages(messages);
-    const updatedSessions = archivedCurrent
-      ? [archivedCurrent, ...remaining]
-      : remaining;
-
-    setSessions(updatedSessions);
+    const updatedSessions = await archiveMessagesToMemory(
+      messages,
+      remaining,
+      userId,
+    );
+    if (updatedSessions === remaining) {
+      setSessions(remaining);
+      await saveChatSessions(remaining);
+    }
     setMessages(session.messages);
-    await Promise.all([
-      saveChatSessions(updatedSessions),
-      saveLocalHistory(session.messages),
-    ]);
+    await saveLocalHistory(session.messages);
     navigate("chat");
   };
 
@@ -535,13 +983,15 @@ function AppRoot() {
       const health = await checkBackendHealth();
       setBackendHealth(health);
       if (health.online) {
-        const [res, mergedMemories, remoteJournal] = await Promise.all([
+        const [res, mergedMemories, remoteJournal, usage] = await Promise.all([
           fetchBackendInsights(userId),
           fetchRemoteMemories(userId),
           fetchRemoteJournal(userId),
+          fetchUserStorageUsage(userId),
         ]);
         if (res) setInsights(res);
         if (mergedMemories) setMemories(mergedMemories);
+        if (usage) setStorageUsage(usage);
         if (remoteJournal) {
           const merged = mergeJournalEntries(journalEntries, remoteJournal);
           setJournalEntries(merged);
@@ -647,189 +1097,348 @@ function AppRoot() {
     }
   };
 
-  // --- Auth Screen (shown only if not signed in and not in guest mode) ---
-  if (authChecked && !authSession && !guestMode) {
-    return (
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: theme.bg, paddingTop: topInset }]}
-      >
-        <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
-        <AuthScreen
-          theme={theme}
-          horizontalPad={horizontalPad}
-          isWide={isWide}
-          onAuthenticated={handleAuthenticated}
-          onContinueAsGuest={() => setGuestMode(true)}
-        />
-      </SafeAreaView>
-    );
-  }
+  const bootReady = authChecked && profileChecked;
+  const needsAuth = bootReady && !authSession && !guestMode;
+  const needsModelSelection =
+    bootReady &&
+    !needsAuth &&
+    (pickingModel ||
+      (!editingProfile &&
+        !userProfile?.onboardingCompleted &&
+        !modelChoiceDone &&
+        !localModelReady &&
+        modelStatus !== "downloading" &&
+        modelStatus !== "loading"));
+  const needsOnboarding =
+    bootReady &&
+    !needsAuth &&
+    !needsModelSelection &&
+    (editingProfile || !userProfile?.onboardingCompleted);
 
-  // --- Main Multi-Page App (opens immediately; model verifies in background) ---
+  const showProfileSetupPrompt = needsProfileSetupPrompt(userProfile);
   return (
-    <SafeAreaView
-      style={[
-        styles.container,
-        {
-          backgroundColor: theme.bg,
-          paddingTop: topInset,
-          flexDirection: useSideRail ? "row" : "column",
-        },
-      ]}
-    >
-      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
-
-      {useSideRail && (
-        <TabBar
-          activeTab={activeTab}
-          onSelectTab={(tab) => navigate(tab)}
-          theme={theme}
-          maxWidth={maxWidth}
-          variant="rail"
-          expandedRail={isDesktop}
-        />
-      )}
-
-      <View style={{ flex: 1 }}>
-        <ScreenView active={activeTab === "home"} mounted={visitedTabs.home}>
-          <HomeScreen
-            theme={theme}
-            horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            isCompact={isCompact}
-            isTablet={isTablet}
-            messages={messages}
-            moodEntries={moodEntries}
-            streakDays={insights?.streak_days ?? 0}
-            engineMode={effectiveEngineMode}
-            modelStatus={modelStatus}
-            downloadProgress={progress}
-            availableModelUpdate={availableModelUpdate}
-            onDownloadModel={handleDownloadModel}
-            onSelectMood={handleSelectMood}
-            onStartChatWithPrompt={handleStartChatWithPrompt}
-            onOpenChat={() => navigate("chat")}
-            onOpenWellness={() => navigate("wellness")}
-          />
-        </ScreenView>
-
-        <ScreenView
-          active={activeTab === "chat" && !showChatHistory}
-          mounted={visitedTabs.chat}
+    <View style={[styles.container, { backgroundColor: theme.bg }]}>
+      {!bootReady ? null : needsAuth ? (
+        <SafeAreaView
+          style={[styles.container, { backgroundColor: theme.bg, paddingTop: topInset }]}
         >
-          <ChatScreen
+          <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+          <AuthScreen
             theme={theme}
             horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            maxBubbleWidth={maxBubbleWidth}
-            isLandscape={isLandscape}
-            engineMode={effectiveEngineMode}
-            modelStatus={modelStatus}
-            downloadProgress={progress}
-            messages={messages}
-            input={input}
-            onChangeInput={setInput}
-            thinking={thinking}
-            streamingText={streamingText}
-            onSend={handleSend}
-            onClearChat={handleStartNewChat}
-            onOpenHistory={() => navigate("chat", "history")}
-            onOpenResource={openResource}
+            isWide={isWide}
+            onAuthenticated={handleAuthenticated}
+            onContinueAsGuest={() => setGuestMode(true)}
           />
-        </ScreenView>
-
-        {showChatHistory && (
-          <ScreenView active={showChatHistory} mounted={showChatHistory}>
-            <HistoryScreen
-              theme={theme}
-              horizontalPad={horizontalPad}
-              maxWidth={maxWidth}
-              currentMessages={messages}
-              sessions={sessions}
-              restoring={restoringHistory}
-              onOpenCurrentChat={() => goBack()}
-              onStartNewChat={handleStartNewChat}
-              onResumeSession={handleResumeSession}
-              onDeleteSession={handleDeleteSession}
-              onRestoreFromServer={handleRestoreFromServer}
-            />
-          </ScreenView>
-        )}
-
-        <ScreenView active={activeTab === "journal"} mounted={visitedTabs.journal}>
-          <JournalScreen
+        </SafeAreaView>
+      ) : needsModelSelection ? (
+        <SafeAreaView
+          style={[styles.container, { backgroundColor: theme.bg, paddingTop: topInset }]}
+        >
+          <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+          <ModelSelectionScreen
             theme={theme}
             horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            entries={journalEntries}
-            draft={journalDraft}
-            onChangeDraft={setJournalDraft}
-            onSave={handleSaveJournal}
-            onDelete={handleDeleteJournal}
-            onTalkAbout={handleDiscussJournal}
-          />
-        </ScreenView>
-
-        <ScreenView active={activeTab === "wellness"} mounted={visitedTabs.wellness}>
-          <WellnessScreen
-            theme={theme}
-            horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            isCompact={isCompact}
-            isTablet={isTablet}
-            moodEntries={moodEntries}
-            memories={memories}
-            insights={insights}
-            onRefreshInsights={handleRefreshInsights}
-            onAddMemory={handleAddMemory}
-            onDeleteMemory={handleDeleteMemory}
-            onOpenResource={openResource}
-          />
-        </ScreenView>
-
-        <ScreenView active={activeTab === "settings"} mounted={visitedTabs.settings}>
-          <SettingsScreen
-            theme={theme}
-            horizontalPad={horizontalPad}
-            maxWidth={maxWidth}
-            themeMode={themeMode}
-            onChangeThemeMode={setThemeMode}
-            engineMode={engineMode}
-            onChangeEngineMode={handleChangeEngineMode}
-            persona={persona}
-            onChangePersona={handleChangePersona}
-            authUser={authSession?.user ?? null}
-            onOpenAuth={() => setGuestMode(false)}
-            onSignOut={handleSignOut}
-            modelStatus={modelStatus}
-            downloadProgress={progress}
-            installedModelVersion={installedModelVersion}
-            availableModelUpdate={availableModelUpdate}
-            onDownloadModel={handleDownloadModel}
+            isWide={isWide}
+            manifest={serverManifest}
+            loadingManifest={loadingManifest}
+            installedVersion={installedModelVersion}
             localModelReady={localModelReady}
-            modelSizeMB={modelSizeMB}
-            userId={userId}
-            messageCount={messages.length}
-            moodCount={moodEntries.length}
-            backendHealth={backendHealth}
-            syncing={syncing}
-            onSyncNow={handleSyncNow}
-            onClearChat={handleClearChat}
-            onClearMoods={handleClearMoods}
+            isSwitching={pickingModel}
+            onRefreshManifest={handleRefreshManifest}
+            onStartDownloadAndContinue={handleSelectAndDownloadModel}
+            onUseCloudOnly={handleUseCloudOnly}
+            onCancel={pickingModel ? () => setPickingModel(false) : undefined}
           />
-        </ScreenView>
-      </View>
+        </SafeAreaView>
+      ) : needsOnboarding ? (
+        <SafeAreaView
+          style={[styles.container, { backgroundColor: theme.bg, paddingTop: topInset }]}
+        >
+          <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
+          <OnboardingScreen
+            theme={theme}
+            horizontalPad={horizontalPad}
+            isWide={isWide}
+            initialProfile={userProfile}
+            defaultName={authSession?.user.display_name || ""}
+            isEditing={editingProfile}
+            modelStatus={modelStatus}
+            downloadProgress={progress}
+            downloadProgressInfo={progressInfo}
+            targetModelVersion={downloadingVersion}
+            pausedDownloadPercent={pausedDownloadPercent}
+            onResumeModelDownload={() => handleDownloadModel(downloadingVersion)}
+            onPauseModelDownload={handlePauseModelDownload}
+            onComplete={handleCompleteOnboarding}
+            onSkip={handleSkipOnboarding}
+          />
+        </SafeAreaView>
+      ) : (
+        <SafeAreaView
+          style={[
+            styles.container,
+            {
+              backgroundColor: theme.bg,
+              paddingTop: topInset,
+              flexDirection: useSideRail ? "row" : "column",
+            },
+          ]}
+        >
+          <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
 
-      {!useSideRail && (
-        <TabBar
-          activeTab={activeTab}
-          onSelectTab={(tab) => navigate(tab)}
+          {useSideRail && (
+            <TabBar
+              activeTab={activeTab}
+              onSelectTab={(tab) => navigate(tab)}
+              theme={theme}
+              maxWidth={maxWidth}
+              variant="rail"
+              expandedRail={isDesktop}
+            />
+          )}
+
+          <View style={{ flex: 1 }}>
+            <ScreenView active={activeTab === "home"} mounted={visitedTabs.home}>
+              <HomeScreen
+                theme={theme}
+                horizontalPad={horizontalPad}
+                maxWidth={maxWidth}
+                isCompact={isCompact}
+                isTablet={isTablet}
+                userName={userProfile?.preferredName || authSession?.user.display_name}
+                showProfileSetupPrompt={showProfileSetupPrompt}
+                onOpenProfileSetup={() => setEditingProfile(true)}
+                showCheckInReminder={isReminderDueToday(
+                  reminderPrefs,
+                  moodEntries.some(
+                    (m) => new Date(m.timestamp).toDateString() === new Date().toDateString(),
+                  ),
+                )}
+                reminderSlotLabel={
+                  REMINDER_SLOTS.find((s) => s.id === reminderPrefs.slot)?.label ?? "Evening"
+                }
+                onDismissReminder={() => {
+                  const next = { ...reminderPrefs, dismissedDate: getTodayKey() };
+                  setReminderPrefs(next);
+                  saveReminderPrefs(next).catch(() => {});
+                }}
+                messages={messages}
+                moodEntries={moodEntries}
+                streakDays={insights?.streak_days ?? 0}
+                engineMode={effectiveEngineMode}
+                modelStatus={modelStatus}
+                downloadProgress={progress}
+                availableModelUpdate={availableModelUpdate}
+                onDownloadModel={() => handleDownloadModel()}
+                onSelectMood={handleSelectMood}
+                onStartChatWithPrompt={handleStartChatWithPrompt}
+                onOpenChat={() => navigate("chat")}
+                onOpenWellness={() => navigate("wellness")}
+              />
+            </ScreenView>
+
+            <ScreenView
+              active={activeTab === "chat" && !showChatHistory}
+              mounted={visitedTabs.chat}
+            >
+              <ChatScreen
+                theme={theme}
+                horizontalPad={horizontalPad}
+                maxWidth={maxWidth}
+                maxBubbleWidth={maxBubbleWidth}
+                isLandscape={isLandscape}
+                engineMode={effectiveEngineMode}
+                modelStatus={modelStatus}
+                downloadProgress={progress}
+                messages={messages}
+                input={input}
+                onChangeInput={setInput}
+                thinking={thinking}
+                streamingText={streamingText}
+                onSend={handleSend}
+                onClearChat={handleStartNewChat}
+                onOpenHistory={() => navigate("chat", "history")}
+                onOpenResource={openResource}
+              />
+            </ScreenView>
+
+            {showChatHistory && (
+              <ScreenView active={showChatHistory} mounted={showChatHistory}>
+                <HistoryScreen
+                  theme={theme}
+                  horizontalPad={horizontalPad}
+                  maxWidth={maxWidth}
+                  currentMessages={messages}
+                  sessions={sessions}
+                  restoring={restoringHistory}
+                  onOpenCurrentChat={() => goBack()}
+                  onStartNewChat={handleStartNewChat}
+                  onResumeSession={handleResumeSession}
+                  onDeleteSession={handleDeleteSession}
+                  onRestoreFromServer={handleRestoreFromServer}
+                />
+              </ScreenView>
+            )}
+
+            <ScreenView active={activeTab === "journal"} mounted={visitedTabs.journal}>
+              <JournalScreen
+                theme={theme}
+                horizontalPad={horizontalPad}
+                maxWidth={maxWidth}
+                entries={journalEntries}
+                draft={journalDraft}
+                onChangeDraft={setJournalDraft}
+                onSave={handleSaveJournal}
+                onDelete={handleDeleteJournal}
+                onTalkAbout={handleDiscussJournal}
+              />
+            </ScreenView>
+
+            <ScreenView active={activeTab === "wellness"} mounted={visitedTabs.wellness}>
+              <WellnessScreen
+                theme={theme}
+                horizontalPad={horizontalPad}
+                maxWidth={maxWidth}
+                isCompact={isCompact}
+                isTablet={isTablet}
+                moodEntries={moodEntries}
+                memories={memories}
+                insights={insights}
+                weeklyDigest={buildWeeklyDigest({
+                  moodEntries,
+                  journalEntries,
+                  messages,
+                  sessions,
+                  memories,
+                })}
+                onRefreshInsights={handleRefreshInsights}
+                onAddMemory={handleAddMemory}
+                onDeleteMemory={handleDeleteMemory}
+                onOpenResource={openResource}
+                onStartChatWithPrompt={handleStartChatWithPrompt}
+              />
+            </ScreenView>
+
+            <ScreenView active={activeTab === "settings"} mounted={visitedTabs.settings}>
+              <SettingsScreen
+                theme={theme}
+                horizontalPad={horizontalPad}
+                maxWidth={maxWidth}
+                themeMode={themeMode}
+                onChangeThemeMode={setThemeMode}
+                engineMode={engineMode}
+                onChangeEngineMode={handleChangeEngineMode}
+                persona={persona}
+                onChangePersona={handleChangePersona}
+                authUser={authSession?.user ?? null}
+                userProfile={userProfile}
+                needsProfileSetup={showProfileSetupPrompt}
+                onEditProfile={() => setEditingProfile(true)}
+                onOpenAuth={() => setGuestMode(false)}
+                onSignOut={handleSignOut}
+                onUpdateDisplayName={handleUpdateDisplayName}
+                onChangePassword={handleChangePassword}
+                onExportData={handleExportUserData}
+                onDeleteAccount={handleDeleteAccount}
+                modelStatus={modelStatus}
+                downloadProgress={progress}
+                installedModelVersion={installedModelVersion}
+                availableModelUpdate={availableModelUpdate}
+                onDownloadModel={() => handleDownloadModel()}
+                onOpenModelPicker={() => {
+                  handleRefreshManifest();
+                  setPickingModel(true);
+                }}
+                onPauseDownload={handlePauseModelDownload}
+                localModelReady={localModelReady}
+                modelSizeMB={modelSizeMB}
+                userId={userId}
+                messageCount={messages.length}
+                moodCount={moodEntries.length}
+                memoryCount={memories.length}
+                storageUsage={
+                  storageUsage ??
+                  estimateLocalStorageUsage({
+                    userId: userId ?? "local",
+                    messages,
+                    sessions,
+                    journalEntries,
+                    moodEntries,
+                    memories,
+                    profile: userProfile,
+                  })
+                }
+                storageIsEstimate={!storageUsage}
+                backendHealth={backendHealth}
+                syncing={syncing}
+                onSyncNow={handleSyncNow}
+                onClearChat={handleClearChat}
+                onClearMoods={handleClearMoods}
+                onClearMemories={handleClearMemories}
+                appLockEnabled={appLockEnabled}
+                onOpenPinSetup={() => setSettingUpPin(true)}
+                onDisableAppLock={async () => {
+                  await disableAppLock();
+                  setAppLockEnabled(false);
+                  setAppLocked(false);
+                }}
+                reminderPrefs={reminderPrefs}
+                onChangeReminderPrefs={(next) => {
+                  setReminderPrefs(next);
+                  saveReminderPrefs(next).catch(() => {});
+                }}
+              />
+            </ScreenView>
+          </View>
+
+          {!useSideRail && (
+            <TabBar
+              activeTab={activeTab}
+              onSelectTab={(tab) => navigate(tab)}
+              theme={theme}
+              maxWidth={maxWidth}
+              compactVertical={compactVertical}
+            />
+          )}
+        </SafeAreaView>
+      )}
+
+      {appLocked && !showSplash && (
+        <AppLockOverlay
+          mode="unlock"
           theme={theme}
-          maxWidth={maxWidth}
-          compactVertical={compactVertical}
+          onVerifyPin={async (pin) => {
+            const ok = await verifyAppLockPin(pin);
+            if (ok) setAppLocked(false);
+            return ok;
+          }}
         />
       )}
-    </SafeAreaView>
+
+      {settingUpPin && (
+        <AppLockOverlay
+          mode="setup"
+          theme={theme}
+          onSavePin={async (pin) => {
+            await setAppLockPin(pin);
+            setAppLockEnabled(true);
+            setAppLocked(false);
+            setSettingUpPin(false);
+          }}
+          onCancel={() => setSettingUpPin(false)}
+        />
+      )}
+
+      {showSplash && (
+        <SplashScreen
+          theme={theme}
+          isDark={isDark}
+          ready={bootReady}
+          onFinish={() => setShowSplash(false)}
+        />
+      )}
+    </View>
   );
 }
 

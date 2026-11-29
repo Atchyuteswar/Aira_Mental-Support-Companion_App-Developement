@@ -7,13 +7,42 @@ import {
   loadLocalMemories,
 } from "./api";
 import { loadAuthSession } from "./authStorage";
+import { buildProfilePromptContext, loadUserProfile } from "./profileStorage";
 import { tidyReply } from "./replyStyle";
 import { isCrisisMessage, CRISIS_FALLBACK } from "./safety";
 
 const DEFAULT_MODEL_VERSION = "v1";
 const MODEL_META_PATH = `${FileSystem.documentDirectory}installed_model.json`;
+const ACTIVE_DOWNLOAD_PATH = `${FileSystem.documentDirectory}active_download.json`;
 const HISTORY_PATH = `${FileSystem.documentDirectory}chat_history.json`;
 const QUEUE_PATH = `${FileSystem.documentDirectory}sync_queue.json`;
+
+export type DownloadProgressInfo = {
+  percent: number;
+  writtenMB: number;
+  totalMB: number;
+  version: string;
+};
+
+export type PendingDownloadSnapshot = {
+  version: string;
+  url: string;
+  fileUri: string;
+  resumeData?: string;
+  percent: number;
+  writtenMB: number;
+  totalMB: number;
+};
+
+let activeDownloadTask: FileSystem.DownloadResumable | null = null;
+let activeDownloadVersion: string | null = null;
+let lastSavedSnapshotPercent = -1;
+let lastKnownProgress: DownloadProgressInfo = {
+  percent: 0,
+  writtenMB: 0,
+  totalMB: 0,
+  version: DEFAULT_MODEL_VERSION,
+};
 
 function getModelPath(version: string): string {
   return `${FileSystem.documentDirectory}companion-${version}.gguf`;
@@ -154,37 +183,68 @@ export async function verifyLocalModel(
   return { valid: true, sizeMB, version };
 }
 
-export async function downloadModel(
-  onProgress: (percent: number) => void,
-  targetVersion?: string,
-): Promise<string> {
-  const previousVersion = await getInstalledModelVersion();
-  const version = targetVersion ?? previousVersion;
-  const targetPath = getModelPath(version);
-  const { url, headers } = await getModelDownloadRequest(version);
-  const tempPath = `${targetPath}.tmp`;
-
-  const downloadResumable = FileSystem.createDownloadResumable(
-    url,
-    tempPath,
-    { headers },
-    ({ totalBytesWritten, totalBytesExpectedToWrite }) => {
-      if (totalBytesExpectedToWrite > 0) {
-        onProgress(
-          Math.round((totalBytesWritten / totalBytesExpectedToWrite) * 100),
-        );
-      }
-    },
-  );
-
-  const result = await downloadResumable.downloadAsync();
-  if (!result || (result.status && result.status >= 400)) {
-    throw new Error(
-      `Server model download failed (${result?.status ?? "no response"}). Make sure the backend is online.`,
-    );
+export async function getPendingDownloadSnapshot(): Promise<PendingDownloadSnapshot | null> {
+  try {
+    const info = await FileSystem.getInfoAsync(ACTIVE_DOWNLOAD_PATH);
+    if (!info.exists) return null;
+    const raw = await FileSystem.readAsStringAsync(ACTIVE_DOWNLOAD_PATH);
+    const parsed = JSON.parse(raw);
+    if (!parsed?.version || !parsed?.fileUri || !parsed?.url) return null;
+    return parsed as PendingDownloadSnapshot;
+  } catch {
+    return null;
   }
+}
 
-  // Release any currently loaded context before swapping files
+async function savePendingDownloadSnapshot(
+  snapshot: PendingDownloadSnapshot,
+): Promise<void> {
+  try {
+    await FileSystem.writeAsStringAsync(
+      ACTIVE_DOWNLOAD_PATH,
+      JSON.stringify(snapshot),
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function clearPendingDownloadSnapshot(): Promise<void> {
+  await FileSystem.deleteAsync(ACTIVE_DOWNLOAD_PATH, { idempotent: true }).catch(
+    () => {},
+  );
+}
+
+export async function pauseModelDownload(): Promise<PendingDownloadSnapshot | null> {
+  if (!activeDownloadTask || !activeDownloadVersion) {
+    return getPendingDownloadSnapshot();
+  }
+  try {
+    const paused = await activeDownloadTask.pauseAsync();
+    const snapshot: PendingDownloadSnapshot = {
+      version: activeDownloadVersion,
+      url: paused.url,
+      fileUri: paused.fileUri,
+      resumeData: paused.resumeData,
+      percent: lastKnownProgress.percent,
+      writtenMB: lastKnownProgress.writtenMB,
+      totalMB: lastKnownProgress.totalMB,
+    };
+    await savePendingDownloadSnapshot(snapshot);
+    activeDownloadTask = null;
+    activeDownloadVersion = null;
+    return snapshot;
+  } catch {
+    return getPendingDownloadSnapshot();
+  }
+}
+
+async function finalizeDownloadedModel(
+  version: string,
+  tempPath: string,
+  previousVersion: string,
+): Promise<string> {
+  const targetPath = getModelPath(version);
   if (llamaContext) {
     try {
       await llamaContext.release();
@@ -203,8 +263,8 @@ export async function downloadModel(
   }
 
   await setInstalledModelVersion(version);
+  await clearPendingDownloadSnapshot();
 
-  // Clean up old model file if upgrading to a new version
   if (previousVersion !== version) {
     await FileSystem.deleteAsync(getModelPath(previousVersion), {
       idempotent: true,
@@ -212,6 +272,109 @@ export async function downloadModel(
   }
 
   return version;
+}
+
+export async function downloadModel(
+  onProgress: (percent: number, info?: DownloadProgressInfo) => void,
+  targetVersion?: string,
+  resumeExisting = true,
+): Promise<string> {
+  const previousVersion = await getInstalledModelVersion();
+  const pending = resumeExisting ? await getPendingDownloadSnapshot() : null;
+  const version = targetVersion ?? pending?.version ?? previousVersion;
+  const targetPath = getModelPath(version);
+  const { url, headers } = await getModelDownloadRequest(version);
+  const tempPath = `${targetPath}.tmp`;
+
+  lastSavedSnapshotPercent = -1;
+  lastKnownProgress = {
+    percent: pending && pending.version === version ? pending.percent : 0,
+    writtenMB: pending && pending.version === version ? pending.writtenMB : 0,
+    totalMB: pending && pending.version === version ? pending.totalMB : 0,
+    version,
+  };
+
+  const handleProgress = ({
+    totalBytesWritten,
+    totalBytesExpectedToWrite,
+  }: {
+    totalBytesWritten: number;
+    totalBytesExpectedToWrite: number;
+  }) => {
+    if (totalBytesExpectedToWrite <= 0) return;
+    const pct = Math.min(
+      100,
+      Math.max(0, Math.round((totalBytesWritten / totalBytesExpectedToWrite) * 100)),
+    );
+    const writtenMB = Math.round(totalBytesWritten / (1024 * 1024));
+    const totalMB = Math.round(totalBytesExpectedToWrite / (1024 * 1024));
+    const info: DownloadProgressInfo = {
+      percent: pct,
+      writtenMB,
+      totalMB,
+      version,
+    };
+    lastKnownProgress = info;
+    onProgress(pct, info);
+
+    if (
+      activeDownloadTask &&
+      (pct === 0 || pct - lastSavedSnapshotPercent >= 3)
+    ) {
+      lastSavedSnapshotPercent = pct;
+      const sav = activeDownloadTask.savable();
+      savePendingDownloadSnapshot({
+        version,
+        url: sav.url,
+        fileUri: sav.fileUri,
+        resumeData: sav.resumeData,
+        percent: pct,
+        writtenMB,
+        totalMB,
+      });
+    }
+  };
+
+  const canResume =
+    Boolean(pending) &&
+    pending?.version === version &&
+    pending?.fileUri === tempPath &&
+    Boolean(pending?.resumeData);
+
+  const downloadResumable = FileSystem.createDownloadResumable(
+    url,
+    tempPath,
+    { headers },
+    handleProgress,
+    canResume ? pending?.resumeData : undefined,
+  );
+
+  activeDownloadTask = downloadResumable;
+  activeDownloadVersion = version;
+
+  try {
+    const result = canResume
+      ? await downloadResumable.resumeAsync()
+      : await downloadResumable.downloadAsync();
+
+    if (!result) {
+      // Download was paused manually or by OS backgrounding — keep snapshot intact
+      throw new Error("DOWNLOAD_PAUSED");
+    }
+    if (result.status && result.status >= 400) {
+      await clearPendingDownloadSnapshot();
+      throw new Error(
+        `Server model download failed (${result.status}). Make sure the backend is online.`,
+      );
+    }
+
+    return await finalizeDownloadedModel(version, tempPath, previousVersion);
+  } finally {
+    if (activeDownloadTask === downloadResumable) {
+      activeDownloadTask = null;
+      activeDownloadVersion = null;
+    }
+  }
 }
 
 export async function loadLocalModel() {
@@ -245,16 +408,20 @@ export async function sendMessageLocal(
     return CRISIS_FALLBACK;
   }
 
-  // 2. Build system prompt with persona + saved Companion Memories
-  const memories = await loadLocalMemories();
+  // 2. Build system prompt with persona + User Setup Profile + saved Companion Memories
+  const [memories, userProfile] = await Promise.all([
+    loadLocalMemories(),
+    loadUserProfile(userId),
+  ]);
+  const profileBlock = buildProfilePromptContext(userProfile);
   const memoryBlock =
     memories.length > 0
-      ? `\n\nThings the user asked you to remember:\n${memories
+      ? `\n\nSaved memories & past conversation context (reference naturally when helpful):\n${memories
           .slice(0, 10)
           .map((m) => `- [${m.category}] ${m.fact}`)
           .join("\n")}`
       : "";
-  const fullSystemPrompt = `${SYSTEM_PROMPT} ${PERSONA_TONE[persona]}${memoryBlock}`;
+  const fullSystemPrompt = `${SYSTEM_PROMPT} ${PERSONA_TONE[persona]}${profileBlock}${memoryBlock}`;
 
   // 3. Stream tokens locally from llama.rn
   const ctx = await loadLocalModel();

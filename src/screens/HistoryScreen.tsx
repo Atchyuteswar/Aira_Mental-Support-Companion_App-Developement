@@ -98,7 +98,9 @@ export function HistoryScreen({
                 color: theme.muted,
                 fontSize: 12,
                 fontVariant: ["tabular-nums"],
+                flexShrink: 1,
               }}
+              numberOfLines={1}
             >
               {dateLabel} · {session.messages.length} msgs
             </Text>
@@ -147,7 +149,7 @@ export function HistoryScreen({
         ListHeaderComponent={
           <View style={{ gap: 16, marginBottom: 4 }}>
             <View style={styles.headerRow}>
-              <View style={{ flex: 1, gap: 4 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                 <TouchableOpacity
                   activeOpacity={0.7}
                   onPress={onOpenCurrentChat}

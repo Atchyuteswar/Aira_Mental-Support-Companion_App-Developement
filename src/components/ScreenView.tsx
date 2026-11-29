@@ -48,7 +48,7 @@ export function ScreenView({
       style={[
         styles.container,
         !active && styles.hidden,
-        active && { opacity, transform: [{ translateY }, { scale }] },
+        { opacity, transform: [{ translateY }, { scale }] },
       ]}
       pointerEvents={active ? "auto" : "none"}
     >

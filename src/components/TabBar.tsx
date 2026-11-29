@@ -74,7 +74,6 @@ export function TabBar({
   );
   const slotWidth = innerWidth > 0 ? innerWidth / TABS.length : 0;
   const slideX = useRef(new Animated.Value(0)).current;
-  const activeBounce = useRef(new Animated.Value(1)).current;
   const initializedRef = useRef(false);
 
   useEffect(() => {
@@ -85,24 +84,14 @@ export function TabBar({
       slideX.setValue(target);
       return;
     }
-    activeBounce.setValue(0.86);
-    Animated.parallel([
-      Animated.spring(slideX, {
-        toValue: target,
-        damping: 20,
-        stiffness: 260,
-        mass: 0.85,
-        useNativeDriver: true,
-      }),
-      Animated.spring(activeBounce, {
-        toValue: 1,
-        damping: 12,
-        stiffness: 280,
-        mass: 0.7,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [activeIndex, slotWidth, slideX, activeBounce]);
+    Animated.spring(slideX, {
+      toValue: target,
+      damping: 20,
+      stiffness: 260,
+      mass: 0.85,
+      useNativeDriver: true,
+    }).start();
+  }, [activeIndex, slotWidth, slideX]);
 
   if (variant === "rail") {
     return (
@@ -256,7 +245,7 @@ export function TabBar({
               accessibilityState={{ selected: active }}
               accessibilityLabel={tab.label}
             >
-              <Animated.View
+              <View
                 style={[
                   styles.iconPill,
                   {
@@ -265,12 +254,11 @@ export function TabBar({
                     borderRadius: pillHeight / 2,
                     backgroundColor:
                       slotWidth === 0 && active ? theme.accentSoft : "transparent",
-                    transform: [{ scale: active ? activeBounce : 1 }],
                   },
                 ]}
               >
                 {renderTabIcon(tab.id, color, iconSize)}
-              </Animated.View>
+              </View>
               {!compactVertical && (
                 <Text
                   style={{

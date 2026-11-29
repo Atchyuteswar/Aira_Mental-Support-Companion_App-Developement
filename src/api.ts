@@ -3,6 +3,11 @@ import { Platform } from "react-native";
 import { AuthSession, AuthUser, loadAuthSession } from "./authStorage";
 import { JournalEntry } from "./journalStorage";
 import { MoodEntry } from "./moodStorage";
+import {
+  loadUserProfile,
+  saveUserProfile,
+  UserProfile,
+} from "./profileStorage";
 import { tidyReply } from "./replyStyle";
 import { CRISIS_FALLBACK, isCrisisMessage } from "./safety";
 
@@ -20,6 +25,10 @@ export type AppPreferences = {
   apiBase: string;
   engineMode: AiEngineMode;
   persona: CompanionPersona;
+  selectedModelVersion?: string;
+  modelChoiceDone?: boolean;
+  reminderEnabled?: boolean;
+  reminderHour?: number;
 };
 
 export type CompanionMemory = {
@@ -71,6 +80,11 @@ export async function loadAppPreferences(): Promise<AppPreferences> {
         parsed?.persona === "direct" || parsed?.persona === "coach"
           ? parsed.persona
           : "warm",
+      selectedModelVersion:
+        typeof parsed?.selectedModelVersion === "string"
+          ? parsed.selectedModelVersion
+          : undefined,
+      modelChoiceDone: Boolean(parsed?.modelChoiceDone),
     };
   } catch {
     return { apiBase: DEFAULT_API_BASE, engineMode: "local", persona: "warm" };
@@ -87,6 +101,14 @@ export async function saveAppPreferences(
       : current.apiBase,
     engineMode: patch.engineMode ?? current.engineMode,
     persona: patch.persona ?? current.persona,
+    selectedModelVersion:
+      patch.selectedModelVersion !== undefined
+        ? patch.selectedModelVersion
+        : current.selectedModelVersion,
+    modelChoiceDone:
+      patch.modelChoiceDone !== undefined
+        ? patch.modelChoiceDone
+        : current.modelChoiceDone,
   };
   await FileSystem.writeAsStringAsync(CONFIG_PATH, JSON.stringify(next));
   return next;
@@ -189,6 +211,7 @@ export type ActiveModelInfo = {
   filename: string;
   size_mb: number;
   release_notes: string;
+  is_active?: boolean;
   updated_at: string;
 };
 
@@ -196,6 +219,7 @@ export type ModelManifest = {
   active_version: string;
   active_model: ActiveModelInfo | null;
   proxy_configured: boolean;
+  models?: ActiveModelInfo[];
 };
 
 export async function fetchModelManifest(): Promise<ModelManifest | null> {
@@ -400,7 +424,13 @@ export async function addCompanionMemory(
   category: CompanionMemory["category"] = "context",
 ): Promise<CompanionMemory[]> {
   const clean = fact.trim();
-  if (!clean) return loadLocalMemories();
+  const current = await loadLocalMemories();
+  if (!clean) return current;
+
+  const normalized = clean.toLowerCase();
+  if (current.some((m) => m.fact.trim().toLowerCase() === normalized)) {
+    return current;
+  }
 
   let newMemory: CompanionMemory = {
     id: `local-${Date.now()}`,
@@ -431,8 +461,21 @@ export async function addCompanionMemory(
     // Offline — keep local memory
   }
 
-  const current = await loadLocalMemories();
-  const updated = [newMemory, ...current];
+  const latest = await loadLocalMemories();
+  if (latest.some((m) => m.fact.trim().toLowerCase() === normalized)) {
+    return latest;
+  }
+  let updated = [newMemory, ...latest];
+  if (updated.length > 100) {
+    // Prune oldest auto-generated past-chat memories first
+    const excess = updated.length - 100;
+    const autoIndices: number[] = [];
+    for (let i = updated.length - 1; i >= 0; i--) {
+      if (updated[i].fact.startsWith("Past chat (")) autoIndices.push(i);
+    }
+    const dropSet = new Set(autoIndices.slice(0, excess));
+    updated = updated.filter((_, idx) => !dropSet.has(idx)).slice(0, 100);
+  }
   await saveLocalMemories(updated);
   return updated;
 }
@@ -476,12 +519,256 @@ export async function clearRemoteMoods(userId: string): Promise<void> {
   }
 }
 
+export async function fetchRemoteProfile(
+  userId: string,
+): Promise<UserProfile | null> {
+  try {
+    const base = await getBackendUrl();
+    const resp = await fetchWithTimeout(`${base}/profile/${userId}`, {}, 5000);
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const p = data?.profile;
+    if (!p) return null;
+    const mapped: UserProfile = {
+      preferredName: p.preferred_name ?? "",
+      pronouns: p.pronouns ?? "",
+      focusAreas: Array.isArray(p.focus_areas) ? p.focus_areas : [],
+      supportStyle:
+        p.support_style === "direct" || p.support_style === "coach"
+          ? p.support_style
+          : "warm",
+      triggersToAvoid: p.triggers_to_avoid ?? "",
+      copingPreferences: p.coping_preferences ?? "",
+      aboutMe: p.about_me ?? "",
+      onboardingCompleted: Boolean(p.onboarding_completed),
+      updatedAt: p.updated_at ?? new Date().toISOString(),
+    };
+    const local = await loadUserProfile(userId);
+    const hasDetails = Boolean(
+      mapped.preferredName.trim() ||
+        mapped.pronouns.trim() ||
+        mapped.focusAreas.length > 0 ||
+        mapped.aboutMe.trim() ||
+        mapped.copingPreferences.trim() ||
+        mapped.triggersToAvoid.trim(),
+    );
+    mapped.onboardingSkipped = hasDetails
+      ? false
+      : (local?.onboardingSkipped ?? true);
+    if (local && local.updatedAt > mapped.updatedAt) {
+      return local;
+    }
+    await saveUserProfile(userId, mapped);
+    return mapped;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveRemoteProfile(
+  userId: string,
+  profile: UserProfile,
+): Promise<UserProfile> {
+  await saveUserProfile(userId, profile);
+  try {
+    const base = await getBackendUrl();
+    const resp = await fetchWithTimeout(
+      `${base}/profile`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          user_id: userId,
+          preferred_name: profile.preferredName,
+          pronouns: profile.pronouns,
+          focus_areas: profile.focusAreas,
+          support_style: profile.supportStyle,
+          triggers_to_avoid: profile.triggersToAvoid,
+          coping_preferences: profile.copingPreferences,
+          about_me: profile.aboutMe,
+          onboarding_completed: profile.onboardingCompleted,
+        }),
+      },
+      7000,
+    );
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data?.profile?.updated_at) {
+        const synced = { ...profile, updatedAt: data.profile.updated_at };
+        await saveUserProfile(userId, synced);
+        return synced;
+      }
+    }
+  } catch {
+    // Offline — keep local copy; syncs on next launch/Sync Now
+  }
+  return profile;
+}
+
 export type RemoteHistoryMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
   timestamp: string;
 };
+
+export type UserStorageUsage = {
+  user_id: string;
+  used_bytes: number;
+  limit_bytes: number;
+  percent_used: number;
+  warning: boolean;
+  limit_reached: boolean;
+  breakdown: {
+    messages: number;
+    memories: number;
+    journal: number;
+    moods: number;
+    profile: number;
+  };
+  counts: {
+    messages: number;
+    memories: number;
+    journal: number;
+    moods: number;
+  };
+};
+
+export async function fetchUserStorageUsage(
+  userId: string,
+): Promise<UserStorageUsage | null> {
+  try {
+    const base = await getBackendUrl();
+    const resp = await fetchWithTimeout(`${base}/storage/${userId}`, {}, 5000);
+    if (!resp.ok) return null;
+    return (await resp.json()) as UserStorageUsage;
+  } catch {
+    return null;
+  }
+}
+
+const DEFAULT_STORAGE_LIMIT_BYTES = 10 * 1024 * 1024; // 10 MB
+
+function estimateEncryptedBytes(text: string): number {
+  if (!text) return 0;
+  // Mirrors Fernet Base64 overhead (~4/3 + 60 bytes) + row metadata
+  return Math.ceil(text.length * 1.35) + 96;
+}
+
+export function estimateLocalStorageUsage(params: {
+  userId: string;
+  messages: { content: string }[];
+  sessions: { messages: { content: string }[] }[];
+  journalEntries: { body: string }[];
+  moodEntries: { mood: string; note?: string }[];
+  memories: { fact: string }[];
+  profile: UserProfile | null;
+}): UserStorageUsage {
+  const allMessages = [
+    ...params.messages,
+    ...params.sessions.flatMap((s) => s.messages),
+  ];
+  const msgBytes = allMessages.reduce(
+    (sum, m) => sum + estimateEncryptedBytes(m.content),
+    0,
+  );
+  const jrnlBytes = params.journalEntries.reduce(
+    (sum, e) => sum + estimateEncryptedBytes(e.body),
+    0,
+  );
+  const moodBytes = params.moodEntries.reduce(
+    (sum, m) => sum + estimateEncryptedBytes(m.note || "") + 80,
+    0,
+  );
+  const memBytes = params.memories.reduce(
+    (sum, m) => sum + estimateEncryptedBytes(m.fact),
+    0,
+  );
+  const profBytes = params.profile
+    ? estimateEncryptedBytes(JSON.stringify(params.profile))
+    : 0;
+
+  const used = msgBytes + jrnlBytes + moodBytes + memBytes + profBytes;
+  const limit = DEFAULT_STORAGE_LIMIT_BYTES;
+  const pct = Math.round(Math.min(100, (used / limit) * 100) * 10) / 10;
+
+  return {
+    user_id: params.userId,
+    used_bytes: used,
+    limit_bytes: limit,
+    percent_used: pct,
+    warning: used >= limit * 0.8,
+    limit_reached: used >= limit,
+    breakdown: {
+      messages: msgBytes,
+      memories: memBytes,
+      journal: jrnlBytes,
+      moods: moodBytes,
+      profile: profBytes,
+    },
+    counts: {
+      messages: allMessages.length,
+      memories: params.memories.length,
+      journal: params.journalEntries.length,
+      moods: params.moodEntries.length,
+    },
+  };
+}
+
+export async function updateAccountDisplayName(
+  displayName: string,
+): Promise<AuthUser> {
+  const base = await getBackendUrl();
+  const resp = await fetchWithTimeout(`${base}/auth/me`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ display_name: displayName.trim() }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data?.detail || "Could not update display name");
+  }
+  return data.user as AuthUser;
+}
+
+export async function changeAccountPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  const base = await getBackendUrl();
+  const resp = await fetchWithTimeout(`${base}/auth/change-password`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      current_password: currentPassword,
+      new_password: newPassword,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(data?.detail || "Could not change password");
+  }
+}
+
+export async function deleteUserAccount(): Promise<void> {
+  const base = await getBackendUrl();
+  const resp = await fetchWithTimeout(`${base}/auth/me`, {
+    method: "DELETE",
+  });
+  if (!resp.ok && resp.status !== 404) {
+    const data = await resp.json().catch(() => ({}));
+    throw new Error(data?.detail || "Could not delete account");
+  }
+}
+
+export async function clearRemoteMemories(userId: string): Promise<void> {
+  try {
+    const base = await getBackendUrl();
+    await fetchWithTimeout(`${base}/memories/${userId}`, { method: "DELETE" });
+  } catch {
+    // Offline
+  }
+}
 
 export async function fetchRemoteHistory(
   userId: string,

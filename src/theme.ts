@@ -1,12 +1,11 @@
-import { Platform } from "react-native";
+import { fonts } from "./typography";
 
 export type ThemeMode = "system" | "light" | "dark";
 
-export const serifFont = Platform.select({
-  ios: "Georgia",
-  android: "serif",
-  default: "serif",
-});
+export const serifFont = fonts.display;
+export const sansFont = fonts.sans;
+export const sansMediumFont = fonts.sansMedium;
+export const monoFont = fonts.mono;
 
 export const lightTheme = {
   bg: "#F6F4EF",

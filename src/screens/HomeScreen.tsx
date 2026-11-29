@@ -11,7 +11,8 @@ import { ActiveModelInfo, AiEngineMode } from "../api";
 import { FadeInView, ScalePressable } from "../components/Motion";
 import { StoredMessage } from "../llm";
 import { MOOD_OPTIONS, MoodEntry, MoodId } from "../moodStorage";
-import { AppTheme, serifFont } from "../theme";
+import { AppTheme } from "../theme";
+import { fonts, useTypography } from "../typography";
 
 export type ModelStatus =
   | "verifying"
@@ -75,6 +76,12 @@ export function HomeScreen({
   maxWidth,
   isCompact = false,
   isTablet = false,
+  userName,
+  showProfileSetupPrompt = false,
+  onOpenProfileSetup,
+  showCheckInReminder = false,
+  reminderSlotLabel,
+  onDismissReminder,
   messages,
   moodEntries,
   streakDays,
@@ -93,6 +100,12 @@ export function HomeScreen({
   maxWidth: number | `${number}%`;
   isCompact?: boolean;
   isTablet?: boolean;
+  userName?: string;
+  showProfileSetupPrompt?: boolean;
+  onOpenProfileSetup?: () => void;
+  showCheckInReminder?: boolean;
+  reminderSlotLabel?: string;
+  onDismissReminder?: () => void;
   messages: StoredMessage[];
   moodEntries: MoodEntry[];
   streakDays: number;
@@ -106,6 +119,7 @@ export function HomeScreen({
   onOpenChat: () => void;
   onOpenWellness: () => void;
 }) {
+  const typo = useTypography();
   const [moodNote, setMoodNote] = useState("");
   const now = new Date();
   const dateString = now.toLocaleDateString([], {
@@ -139,12 +153,20 @@ export function HomeScreen({
         {/* Editorial Header */}
         <FadeInView delay={0} distance={10} style={styles.headerBlock}>
           <View style={styles.metaRow}>
-            <Text style={[styles.dateText, { color: theme.muted }]}>
+            <Text
+              style={[typo.sectionLabel, { color: theme.muted, flexShrink: 1 }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+            >
               {dateString.toUpperCase()}
             </Text>
             <View style={styles.statusInline}>
               <View style={[styles.dot, { backgroundColor: theme.success }]} />
-              <Text style={[styles.statusLabel, { color: theme.muted }]}>
+              <Text
+                style={[typo.caption, { fontFamily: fonts.sansMedium, color: theme.muted }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+              >
                 {engineMode === "server" ? "Home Server" : "On-Device"}
                 {streakDays > 0 ? ` · ${streakDays}d streak` : ""}
               </Text>
@@ -152,17 +174,104 @@ export function HomeScreen({
           </View>
           <Text
             style={[
-              styles.greeting,
+              typo.pageTitle,
               {
                 color: theme.text,
-                fontFamily: serifFont,
-                fontSize: isCompact ? 26 : isTablet ? 36 : 32,
+                fontSize: typo.scale(isCompact ? 27 : isTablet ? 34 : 31),
+                lineHeight: Math.round(typo.scale(isCompact ? 27 : isTablet ? 34 : 31) * 1.18),
               },
             ]}
+            maxFontSizeMultiplier={1.25}
           >
-            {getGreeting()}.
+            {userName?.trim()
+              ? `${getGreeting()}, ${userName.trim()}.`
+              : `${getGreeting()}.`}
           </Text>
         </FadeInView>
+
+        {/* Gentle Daily Check-in Reminder Banner */}
+        {showCheckInReminder && (
+          <FadeInView delay={25} distance={10}>
+            <View
+              style={[
+                styles.modelBanner,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: `${theme.accent}60`,
+                },
+              ]}
+            >
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: theme.accent,
+                }}
+              />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={[typo.rowTitle, { color: theme.text, fontSize: typo.scale(13.5) }]}>
+                  {reminderSlotLabel
+                    ? `${reminderSlotLabel} check-in reminder`
+                    : "Gentle check-in reminder"}
+                </Text>
+                <Text style={[typo.caption, { color: theme.muted }]}>
+                  Take 10 seconds below to log how you&apos;re feeling today.
+                </Text>
+              </View>
+              {onDismissReminder && (
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={onDismissReminder}
+                  style={[styles.bannerBtn, { backgroundColor: theme.surfaceAlt }]}
+                >
+                  <Text style={[typo.pill, { color: theme.muted }]}>Later</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </FadeInView>
+        )}
+
+        {/* Profile setup reminder banner when onboarding was skipped */}
+        {showProfileSetupPrompt && onOpenProfileSetup && (
+          <FadeInView delay={30} distance={10}>
+            <View
+              style={[
+                styles.modelBanner,
+                {
+                  backgroundColor: theme.surface,
+                  borderColor: `${theme.warm}70`,
+                },
+              ]}
+            >
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: theme.warm,
+                }}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: "700" }}>
+                  Personalize how Aira supports you
+                </Text>
+                <Text style={{ color: theme.muted, fontSize: 12 }}>
+                  Share your name, focus areas &amp; boundaries — saved to Aira’s memory.
+                </Text>
+              </View>
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={onOpenProfileSetup}
+                style={[styles.bannerBtn, { backgroundColor: theme.warm }]}
+              >
+                <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>
+                  Set Up
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </FadeInView>
+        )}
 
         {/* Model update banner when a newer active model is published */}
         {modelStatus === "ready" && availableModelUpdate && (
@@ -242,17 +351,20 @@ export function HomeScreen({
               { backgroundColor: theme.accent },
             ]}
           >
-            <View style={{ flex: 1, gap: 6 }}>
-              <Text style={styles.heroEyebrow}>
+            <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+              <Text style={[typo.sectionLabel, styles.heroEyebrow]} maxFontSizeMultiplier={1.2}>
                 {messages.length > 1 ? "CONTINUE THREAD" : "NEW CONVERSATION"}
               </Text>
-              <Text style={[styles.heroTitle, { fontFamily: serifFont }]}>
+              <Text
+                style={[typo.heroTitle, { color: "#FFFFFF" }]}
+                maxFontSizeMultiplier={1.25}
+              >
                 {messages.length > 1
                   ? "Pick up where you left off"
                   : "What's on your mind today?"}
               </Text>
               {lastMessage && (
-                <Text style={styles.heroPreview} numberOfLines={2}>
+                <Text style={[typo.bodySmall, styles.heroPreview]} numberOfLines={2}>
                   {lastMessage.content}
                 </Text>
               )}
@@ -353,7 +465,11 @@ export function HomeScreen({
             {STARTERS.map((s) => (
               <View
                 key={s.id}
-                style={{ width: isCompact ? "100%" : isTablet ? "23.5%" : "48.3%" }}
+                style={{
+                  flexBasis: isCompact ? "100%" : isTablet ? "23%" : "47%",
+                  flexGrow: 1,
+                  minWidth: 0,
+                }}
               >
                 <ScalePressable
                   scaleTo={0.965}
@@ -367,10 +483,10 @@ export function HomeScreen({
                     },
                   ]}
                 >
-                  <Text style={[styles.starterTag, { color: theme.warm }]}>
+                  <Text style={[typo.sectionLabel, { color: theme.warm, fontSize: typo.scale(10) }]} maxFontSizeMultiplier={1.2}>
                     {s.tag.toUpperCase()}
                   </Text>
-                  <Text style={[styles.starterTitle, { color: theme.text }]}>
+                  <Text style={[typo.rowTitle, { color: theme.text }]} numberOfLines={2}>
                     {s.title}
                   </Text>
                 </ScalePressable>
@@ -388,15 +504,10 @@ export function HomeScreen({
             { borderLeftColor: theme.accent, backgroundColor: theme.surface },
           ]}
         >
-          <Text style={[styles.reflectionEyebrow, { color: theme.muted }]}>
+          <Text style={[typo.sectionLabel, { color: theme.muted }]}>
             DAILY REFLECTION
           </Text>
-          <Text
-            style={[
-              styles.reflectionText,
-              { color: theme.text, fontFamily: serifFont },
-            ]}
-          >
+          <Text style={[typo.quote, { color: theme.text }]}>
             “{dayPrompt}”
           </Text>
           <View style={styles.reflectionActions}>
@@ -429,8 +540,9 @@ const styles = StyleSheet.create({
   headerBlock: { gap: 6 },
   modelBanner: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: 14,
@@ -440,6 +552,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
+    flexShrink: 0,
   },
   metaRow: {
     flexDirection: "row",
