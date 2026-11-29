@@ -11,8 +11,14 @@ import {
   View,
 } from "react-native";
 import { BackendInsights, CompanionMemory } from "../api";
+import {
+  SafetyPlanTool,
+  ThoughtReframeTool,
+  WindDownTool,
+} from "../components/WellnessTools";
 import { MOOD_OPTIONS, MoodEntry } from "../moodStorage";
 import { CRISIS_FALLBACK } from "../safety";
+import { hasSafetyPlanContent, SafetyPlan } from "../safetyPlanStorage";
 import { AppTheme } from "../theme";
 import { AppTypography, fonts, useTypography } from "../typography";
 import { WeeklyDigest } from "../weeklyDigest";
@@ -20,6 +26,9 @@ import { WeeklyDigest } from "../weeklyDigest";
 type WellnessSubPage =
   | "breathing"
   | "grounding"
+  | "winddown"
+  | "reframe"
+  | "safetyplan"
   | "digest"
   | "moods"
   | "memory"
@@ -200,8 +209,12 @@ export function WellnessScreen({
   memories,
   insights,
   weeklyDigest,
+  safetyPlan,
+  onSaveSafetyPlan,
+  onSaveToJournal,
   onRefreshInsights,
   onAddMemory,
+  onUpdateMemory,
   onDeleteMemory,
   onOpenResource,
   onStartChatWithPrompt,
@@ -215,8 +228,15 @@ export function WellnessScreen({
   memories: CompanionMemory[];
   insights: BackendInsights | null;
   weeklyDigest?: WeeklyDigest;
+  safetyPlan?: SafetyPlan | null;
+  onSaveSafetyPlan?: (plan: SafetyPlan) => Promise<void>;
+  onSaveToJournal?: (body: string) => void;
   onRefreshInsights: () => void;
   onAddMemory: (fact: string, category: CompanionMemory["category"]) => void;
+  onUpdateMemory?: (
+    id: string,
+    patch: { fact?: string; category?: CompanionMemory["category"]; pinned?: boolean },
+  ) => void;
   onDeleteMemory: (id: string) => void;
   onOpenResource: (contact: string) => void;
   onStartChatWithPrompt?: (prompt: string) => void;
@@ -228,6 +248,8 @@ export function WellnessScreen({
   const [groundStepIdx, setGroundStepIdx] = useState(0);
   const [groundChecked, setGroundChecked] = useState<number>(0);
   const [groundDone, setGroundDone] = useState(false);
+  const [editingMemoryId, setEditingMemoryId] = useState<string | null>(null);
+  const [editingMemoryFact, setEditingMemoryFact] = useState("");
   const [memoryInput, setMemoryInput] = useState("");
   const [memoryCategory, setMemoryCategory] =
     useState<CompanionMemory["category"]>("context");
@@ -680,6 +702,112 @@ export function WellnessScreen({
     );
   }
 
+  // --- Sub-Page 1d: Sleep & Wind-Down Mode ---
+  if (subPage === "winddown") {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Sleep & Wind-Down"
+            subtitle="Set down today's thoughts with 4-7-8 breathing and a quiet evening dump."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+          <WindDownTool
+            theme={theme}
+            typo={typo}
+            onSaveToJournal={onSaveToJournal}
+            onDone={() => setSubPage(null)}
+          />
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 1e: Thought Reframing (CBT Mini-Flow) ---
+  if (subPage === "reframe") {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Thought Reframing"
+            subtitle="Untangle an anxious thought in 3 calm steps."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+          <ThoughtReframeTool
+            theme={theme}
+            typo={typo}
+            onSaveToJournal={onSaveToJournal}
+            onDiscuss={
+              onStartChatWithPrompt
+                ? (prompt) => {
+                    setSubPage(null);
+                    onStartChatWithPrompt(prompt);
+                  }
+                : undefined
+            }
+          />
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // --- Sub-Page 1f: Personal Safety Plan ---
+  if (subPage === "safetyplan" && onSaveSafetyPlan) {
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: theme.bg }}
+        contentContainerStyle={{
+          paddingHorizontal: horizontalPad,
+          paddingTop: 18,
+          paddingBottom: 36,
+          alignItems: "center",
+        }}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ width: "100%", maxWidth, gap: 20 }}>
+          <SubPageHeader
+            title="Personal Safety Plan"
+            subtitle="Private, encrypted plan for tough moments — always 1 tap away."
+            onBack={() => setSubPage(null)}
+            theme={theme}
+            typo={typo}
+          />
+          <SafetyPlanTool
+            theme={theme}
+            typo={typo}
+            initialPlan={safetyPlan ?? null}
+            onSavePlan={onSaveSafetyPlan}
+          />
+        </View>
+      </ScrollView>
+    );
+  }
+
   // --- Sub-Page 2: Mood Patterns & Check-ins ---
   if (subPage === "moods") {
     return (
@@ -995,41 +1123,131 @@ export function WellnessScreen({
                   { borderColor: theme.border, backgroundColor: theme.bg },
                 ]}
               >
-                {memories.map((mem, idx) => (
-                  <View
-                    key={mem.id}
-                    style={[
-                      styles.memoryItem,
-                      idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
-                    ]}
-                  >
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text
-                        style={{
-                          color: theme.warm,
-                          fontSize: 10.5,
-                          fontWeight: "700",
-                          textTransform: "uppercase",
-                          letterSpacing: 0.7,
-                        }}
-                      >
-                        {mem.category}
-                      </Text>
-                      <Text style={{ color: theme.text, fontSize: 13.5, lineHeight: 19 }}>
-                        {mem.fact}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      activeOpacity={0.7}
-                      onPress={() => onDeleteMemory(mem.id)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                {memories.map((mem, idx) => {
+                  const isEditingThis = editingMemoryId === mem.id;
+                  return (
+                    <View
+                      key={mem.id}
+                      style={[
+                        styles.memoryItem,
+                        idx > 0 && { borderTopWidth: 1, borderTopColor: theme.border },
+                      ]}
                     >
-                      <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
-                        Remove
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                ))}
+                      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                          <Text
+                            style={{
+                              color: theme.warm,
+                              fontSize: 10.5,
+                              fontWeight: "700",
+                              textTransform: "uppercase",
+                              letterSpacing: 0.7,
+                            }}
+                          >
+                            {mem.category}
+                          </Text>
+                          {mem.pinned && (
+                            <Text
+                              style={{
+                                color: theme.accent,
+                                fontSize: 10,
+                                fontWeight: "700",
+                                textTransform: "uppercase",
+                                letterSpacing: 0.6,
+                              }}
+                            >
+                              ★ PINNED
+                            </Text>
+                          )}
+                        </View>
+                        {isEditingThis ? (
+                          <View style={{ gap: 8, marginTop: 2 }}>
+                            <TextInput
+                              style={[
+                                styles.memoryInput,
+                                {
+                                  backgroundColor: theme.surface,
+                                  color: theme.text,
+                                  borderColor: theme.accent,
+                                },
+                              ]}
+                              value={editingMemoryFact}
+                              onChangeText={setEditingMemoryFact}
+                              multiline
+                            />
+                            <View style={{ flexDirection: "row", gap: 12 }}>
+                              <TouchableOpacity
+                                onPress={() => {
+                                  if (editingMemoryFact.trim() && onUpdateMemory) {
+                                    onUpdateMemory(mem.id, { fact: editingMemoryFact.trim() });
+                                  }
+                                  setEditingMemoryId(null);
+                                }}
+                              >
+                                <Text style={{ color: theme.accent, fontSize: 12.5, fontWeight: "700" }}>
+                                  Save
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity onPress={() => setEditingMemoryId(null)}>
+                                <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
+                                  Cancel
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                          </View>
+                        ) : (
+                          <Text style={{ color: theme.text, fontSize: 13.5, lineHeight: 19 }}>
+                            {mem.fact}
+                          </Text>
+                        )}
+                      </View>
+                      {!isEditingThis && (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                          {onUpdateMemory && (
+                            <>
+                              <TouchableOpacity
+                                activeOpacity={0.7}
+                                onPress={() => onUpdateMemory(mem.id, { pinned: !mem.pinned })}
+                                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                              >
+                                <Text
+                                  style={{
+                                    color: mem.pinned ? theme.accent : theme.muted,
+                                    fontSize: 12.5,
+                                    fontWeight: "700",
+                                  }}
+                                >
+                                  {mem.pinned ? "Unpin" : "Pin"}
+                                </Text>
+                              </TouchableOpacity>
+                              <TouchableOpacity
+                                activeOpacity={0.7}
+                                onPress={() => {
+                                  setEditingMemoryId(mem.id);
+                                  setEditingMemoryFact(mem.fact);
+                                }}
+                                hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                              >
+                                <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
+                                  Edit
+                                </Text>
+                              </TouchableOpacity>
+                            </>
+                          )}
+                          <TouchableOpacity
+                            activeOpacity={0.7}
+                            onPress={() => onDeleteMemory(mem.id)}
+                            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+                          >
+                            <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "600" }}>
+                              Remove
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
               </View>
             )}
           </View>
@@ -1187,6 +1405,24 @@ export function WellnessScreen({
               typo={typo}
               bordered
             />
+            <WellnessMenuRow
+              title="Sleep & Wind-Down Mode"
+              subtitle="4-7-8 sleep breathing, brain dump & gratitude"
+              accentColor={theme.warm}
+              onPress={() => setSubPage("winddown")}
+              theme={theme}
+              typo={typo}
+              bordered
+            />
+            <WellnessMenuRow
+              title="Thought Reframing (CBT)"
+              subtitle="3-step calm perspective check for anxious thoughts"
+              accentColor={theme.accent}
+              onPress={() => setSubPage("reframe")}
+              theme={theme}
+              typo={typo}
+              bordered
+            />
             {weeklyDigest && (
               <WellnessMenuRow
                 title="Weekly Reflection Digest"
@@ -1246,6 +1482,21 @@ export function WellnessScreen({
               theme={theme}
               typo={typo}
             />
+            {onSaveSafetyPlan && (
+              <WellnessMenuRow
+                title="Personal Safety Plan"
+                subtitle={
+                  hasSafetyPlanContent(safetyPlan ?? null)
+                    ? "Saved · warning signs, calming steps & trusted people"
+                    : "Create your private crisis & grounding plan"
+                }
+                badge={hasSafetyPlanContent(safetyPlan ?? null) ? "Ready" : undefined}
+                onPress={() => setSubPage("safetyplan")}
+                theme={theme}
+                typo={typo}
+                bordered
+              />
+            )}
           </View>
         </View>
       </View>

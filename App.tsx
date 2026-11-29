@@ -35,6 +35,7 @@ import {
   fetchRemoteJournal,
   fetchRemoteMemories,
   fetchRemoteProfile,
+  fetchRemoteSafetyPlan,
   fetchUserStorageUsage,
   loadAppPreferences,
   loadLocalMemories,
@@ -43,9 +44,11 @@ import {
   saveAppPreferences,
   saveLocalMemories,
   saveRemoteProfile,
+  saveRemoteSafetyPlan,
   sendMessageToServer,
   syncMoodsToBackend,
   updateAccountDisplayName,
+  updateCompanionMemory,
   UserStorageUsage,
 } from "./src/api";
 import {
@@ -83,6 +86,7 @@ import {
   ReminderPrefs,
   saveReminderPrefs,
 } from "./src/reminderStorage";
+import { loadSafetyPlan, SafetyPlan } from "./src/safetyPlanStorage";
 import { buildWeeklyDigest } from "./src/weeklyDigest";
 import {
   JournalEntry,
@@ -95,6 +99,7 @@ import {
   DownloadProgressInfo,
   flushSyncQueue,
   getPendingDownloadSnapshot,
+  getSyncQueueCount,
   loadLocalHistory,
   loadLocalModel,
   pauseModelDownload,
@@ -264,6 +269,8 @@ function AppRoot() {
   const [memories, setMemories] = useState<CompanionMemory[]>([]);
   const [insights, setInsights] = useState<BackendInsights | null>(null);
   const [storageUsage, setStorageUsage] = useState<UserStorageUsage | null>(null);
+  const [safetyPlan, setSafetyPlan] = useState<SafetyPlan | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [appLockEnabled, setAppLockEnabled] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
   const [settingUpPin, setSettingUpPin] = useState(false);
@@ -395,6 +402,10 @@ function AppRoot() {
         if (prefs.modelChoiceDone) setModelChoiceDone(true);
         const savedProfile = await loadUserProfile(effectiveUserId);
         setUserProfile(savedProfile);
+        loadSafetyPlan(effectiveUserId).then((sp) => {
+          if (sp) setSafetyPlan(sp);
+        });
+        getSyncQueueCount().then((cnt) => setPendingSyncCount(cnt));
         if (savedProfile?.onboardingCompleted) {
           setModelChoiceDone(true);
         }
@@ -425,6 +436,9 @@ function AppRoot() {
             });
             fetchUserStorageUsage(effectiveUserId).then((usage) => {
               if (usage) setStorageUsage(usage);
+            });
+            fetchRemoteSafetyPlan(effectiveUserId).then((sp) => {
+              if (sp) setSafetyPlan(sp);
             });
             memorySyncPromise.finally(() => {
               fetchRemoteMemories(effectiveUserId).then((merged) => {
@@ -564,6 +578,7 @@ function AppRoot() {
       exported_at: new Date().toISOString(),
       account: authSession?.user ?? { id: userId, mode: "guest" },
       profile: userProfile,
+      safety_plan: safetyPlan,
       memories,
       mood_checkins: moodEntries,
       journal_entries: journalEntries,
@@ -574,6 +589,38 @@ function AppRoot() {
       title: "Aira Personal Data Export",
       message: JSON.stringify(payload, null, 2),
     });
+  };
+
+  const handleRestoreUserData = async (jsonText: string) => {
+    const parsed = JSON.parse(jsonText.trim());
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("Backup must be a valid Aira JSON export.");
+    }
+    if (Array.isArray(parsed.memories)) {
+      setMemories(parsed.memories);
+      await saveLocalMemories(parsed.memories);
+    }
+    if (Array.isArray(parsed.mood_checkins)) {
+      setMoodEntries(parsed.mood_checkins);
+      await saveMoodEntries(parsed.mood_checkins);
+    }
+    if (Array.isArray(parsed.journal_entries)) {
+      const merged = mergeJournalEntries(journalEntries, parsed.journal_entries);
+      setJournalEntries(merged);
+      await saveJournalEntries(merged);
+    }
+    if (Array.isArray(parsed.archived_chats)) {
+      setSessions(parsed.archived_chats);
+      await saveChatSessions(parsed.archived_chats);
+    }
+    if (parsed.profile && userId) {
+      const savedProf = await saveRemoteProfile(userId, parsed.profile);
+      setUserProfile(savedProf);
+    }
+    if (parsed.safety_plan && userId) {
+      const savedPlan = await saveRemoteSafetyPlan(userId, parsed.safety_plan);
+      setSafetyPlan(savedPlan);
+    }
   };
 
   const handleClearMemories = async () => {
@@ -871,11 +918,16 @@ function AppRoot() {
     }
   };
 
-  const handleSelectMood = async (mood: MoodId, note?: string) => {
+  const handleSelectMood = async (
+    mood: MoodId,
+    note?: string,
+    tags?: string[],
+  ) => {
     const entry: MoodEntry = {
       id: Date.now().toString(),
       mood,
       note,
+      tags: tags && tags.length > 0 ? tags : undefined,
       timestamp: new Date().toISOString(),
     };
     const updated = [entry, ...moodEntries];
@@ -910,6 +962,21 @@ function AppRoot() {
     if (!userId) return;
     const updated = await addCompanionMemory(userId, fact, category);
     setMemories(updated);
+  };
+
+  const handleUpdateMemory = async (
+    id: string,
+    patch: { fact?: string; category?: CompanionMemory["category"]; pinned?: boolean },
+  ) => {
+    if (!userId) return;
+    const updated = await updateCompanionMemory(userId, id, patch);
+    setMemories(updated);
+  };
+
+  const handleSaveSafetyPlan = async (plan: SafetyPlan) => {
+    if (!userId) return;
+    const saved = await saveRemoteSafetyPlan(userId, plan);
+    setSafetyPlan(saved);
   };
 
   const handleDeleteMemory = async (id: string) => {
@@ -980,6 +1047,7 @@ function AppRoot() {
         syncMoodsToBackend(userId, moodEntries),
         pushJournalEntries(userId, journalEntries),
       ]);
+      getSyncQueueCount().then((cnt) => setPendingSyncCount(cnt));
       const health = await checkBackendHealth();
       setBackendHealth(health);
       if (health.online) {
@@ -1312,8 +1380,12 @@ function AppRoot() {
                   sessions,
                   memories,
                 })}
+                safetyPlan={safetyPlan}
+                onSaveSafetyPlan={handleSaveSafetyPlan}
+                onSaveToJournal={(body) => handleSaveJournal(body, null)}
                 onRefreshInsights={handleRefreshInsights}
                 onAddMemory={handleAddMemory}
+                onUpdateMemory={handleUpdateMemory}
                 onDeleteMemory={handleDeleteMemory}
                 onOpenResource={openResource}
                 onStartChatWithPrompt={handleStartChatWithPrompt}
@@ -1340,6 +1412,7 @@ function AppRoot() {
                 onUpdateDisplayName={handleUpdateDisplayName}
                 onChangePassword={handleChangePassword}
                 onExportData={handleExportUserData}
+                onRestoreData={handleRestoreUserData}
                 onDeleteAccount={handleDeleteAccount}
                 modelStatus={modelStatus}
                 downloadProgress={progress}
@@ -1372,6 +1445,7 @@ function AppRoot() {
                 storageIsEstimate={!storageUsage}
                 backendHealth={backendHealth}
                 syncing={syncing}
+                pendingSyncCount={pendingSyncCount}
                 onSyncNow={handleSyncNow}
                 onClearChat={handleClearChat}
                 onClearMoods={handleClearMoods}

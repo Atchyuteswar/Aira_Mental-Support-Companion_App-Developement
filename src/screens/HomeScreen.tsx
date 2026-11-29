@@ -10,7 +10,7 @@ import {
 import { ActiveModelInfo, AiEngineMode } from "../api";
 import { FadeInView, ScalePressable } from "../components/Motion";
 import { StoredMessage } from "../llm";
-import { MOOD_OPTIONS, MoodEntry, MoodId } from "../moodStorage";
+import { MOOD_OPTIONS, MOOD_TRIGGER_TAGS, MoodEntry, MoodId } from "../moodStorage";
 import { AppTheme } from "../theme";
 import { fonts, useTypography } from "../typography";
 
@@ -114,13 +114,20 @@ export function HomeScreen({
   downloadProgress: number;
   availableModelUpdate: ActiveModelInfo | null;
   onDownloadModel: () => void;
-  onSelectMood: (mood: MoodId, note?: string) => void;
+  onSelectMood: (mood: MoodId, note?: string, tags?: string[]) => void;
   onStartChatWithPrompt: (prompt: string) => void;
   onOpenChat: () => void;
   onOpenWellness: () => void;
 }) {
   const typo = useTypography();
   const [moodNote, setMoodNote] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+
+  const toggleTag = (tag: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag],
+    );
+  };
   const now = new Date();
   const dateString = now.toLocaleDateString([], {
     weekday: "long",
@@ -398,8 +405,13 @@ export function HomeScreen({
                   key={m.id}
                   scaleTo={0.94}
                   onPress={() => {
-                    onSelectMood(m.id, moodNote.trim() || undefined);
+                    onSelectMood(
+                      m.id,
+                      moodNote.trim() || undefined,
+                      selectedTags.length > 0 ? selectedTags : undefined,
+                    );
                     setMoodNote("");
+                    setSelectedTags([]);
                   }}
                   style={[
                     styles.moodChip,
@@ -421,6 +433,40 @@ export function HomeScreen({
                     {m.label}
                   </Text>
                 </ScalePressable>
+              );
+            })}
+          </View>
+
+          {/* Optional Mood Trigger Tags */}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {MOOD_TRIGGER_TAGS.map((tag) => {
+              const active = selectedTags.includes(tag);
+              return (
+                <TouchableOpacity
+                  key={tag}
+                  activeOpacity={0.75}
+                  onPress={() => toggleTag(tag)}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 99,
+                    borderWidth: 1,
+                    borderColor: active ? theme.accent : theme.border,
+                    backgroundColor: active ? theme.accentSoft : "transparent",
+                  }}
+                >
+                  <Text
+                    style={[
+                      typo.caption,
+                      {
+                        color: active ? theme.accent : theme.muted,
+                        fontWeight: active ? "700" : "500",
+                      },
+                    ]}
+                  >
+                    {tag}
+                  </Text>
+                </TouchableOpacity>
               );
             })}
           </View>

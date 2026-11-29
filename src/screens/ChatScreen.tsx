@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  Alert,
   Animated,
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -12,6 +14,13 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+
+const CHAT_OPENERS = [
+  { label: "I need to vent", text: "I just need to vent for a bit without fixing anything yet." },
+  { label: "Untangle a thought", text: "Can you help me untangle a thought that's been looping in my head?" },
+  { label: "Just listen", text: "I'm having a rough moment — could you just listen for a minute?" },
+  { label: "One small step", text: "I feel stuck right now. Help me find one tiny, doable next step." },
+];
 import { AiEngineMode } from "../api";
 import { BreathingOrb, ScalePressable } from "../components/Motion";
 import { TypingDots } from "../components/TypingDots";
@@ -194,6 +203,7 @@ export function ChatScreen({
 }) {
   const typo = useTypography();
   const listRef = useRef<FlatList<StoredMessage>>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const { width, height } = useWindowDimensions();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
 
@@ -427,6 +437,43 @@ export function ChatScreen({
             </View>
           )}
 
+          {/* Quick Check-in Opener Chips on fresh conversations */}
+          {messages.length <= 1 && !input.trim() && !thinking && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{
+                paddingHorizontal: horizontalPad,
+                paddingBottom: 6,
+                gap: 8,
+              }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {CHAT_OPENERS.map((opener) => (
+                <TouchableOpacity
+                  key={opener.label}
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    onChangeInput(opener.text);
+                    inputRef.current?.focus();
+                  }}
+                  style={{
+                    paddingHorizontal: 13,
+                    paddingVertical: 8,
+                    borderRadius: 99,
+                    borderWidth: 1,
+                    borderColor: theme.border,
+                    backgroundColor: theme.surface,
+                  }}
+                >
+                  <Text style={[typo.caption, { color: theme.text, fontWeight: "600" }]}>
+                    {opener.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          )}
+
           {/* Composer */}
           <View
             style={[
@@ -452,6 +499,7 @@ export function ChatScreen({
               ]}
             >
               <TextInput
+                ref={inputRef}
                 style={[
                   styles.input,
                   {
@@ -460,12 +508,35 @@ export function ChatScreen({
                     maxHeight: dynamicInputMaxHeight,
                   },
                 ]}
-                placeholder="Write whatever's on your mind..."
+                placeholder="Write or tap mic on keyboard..."
                 placeholderTextColor={theme.muted}
                 value={input}
                 onChangeText={onChangeInput}
                 multiline
               />
+              {!input.trim() && !thinking && (
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    inputRef.current?.focus();
+                    Alert.alert(
+                      "Voice Dictation",
+                      "Tap the microphone icon on your keyboard to speak directly into Aira.",
+                    );
+                  }}
+                  style={{
+                    paddingHorizontal: 8,
+                    paddingVertical: 6,
+                    justifyContent: "center",
+                    alignItems: "center",
+                  }}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Text style={[typo.caption, { color: theme.muted, fontWeight: "700" }]}>
+                    Mic
+                  </Text>
+                </TouchableOpacity>
+              )}
               <ScalePressable
                 scaleTo={0.9}
                 style={[

@@ -190,6 +190,7 @@ export function SettingsScreen({
   onUpdateDisplayName,
   onChangePassword,
   onExportData,
+  onRestoreData,
   onDeleteAccount,
   modelStatus,
   downloadProgress,
@@ -208,6 +209,7 @@ export function SettingsScreen({
   storageIsEstimate = false,
   backendHealth,
   syncing,
+  pendingSyncCount = 0,
   onSyncNow,
   onClearChat,
   onClearMoods,
@@ -236,6 +238,7 @@ export function SettingsScreen({
   onUpdateDisplayName?: (nextName: string) => Promise<void>;
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onExportData?: () => Promise<void>;
+  onRestoreData?: (jsonText: string) => Promise<void>;
   onDeleteAccount?: () => Promise<void>;
   modelStatus: ModelStatus;
   downloadProgress: number;
@@ -254,6 +257,7 @@ export function SettingsScreen({
   storageIsEstimate?: boolean;
   backendHealth: BackendHealth;
   syncing: boolean;
+  pendingSyncCount?: number;
   onSyncNow: () => void;
   onClearChat: () => void;
   onClearMoods: () => void;
@@ -272,6 +276,9 @@ export function SettingsScreen({
   const [newPassword, setNewPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [showRestoreBox, setShowRestoreBox] = useState(false);
+  const [restoreJson, setRestoreJson] = useState("");
+  const [restoringJson, setRestoringJson] = useState(false);
 
   useEffect(() => {
     setNameDraft(authUser?.display_name ?? "");
@@ -1265,6 +1272,27 @@ export function SettingsScreen({
               ]}
             >
               <View style={styles.groupPadding}>
+                {pendingSyncCount > 0 && (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                      paddingHorizontal: 11,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      backgroundColor: `${theme.warm}18`,
+                      borderWidth: 1,
+                      borderColor: `${theme.warm}55`,
+                      marginBottom: 12,
+                    }}
+                  >
+                    <View style={[styles.dot, { backgroundColor: theme.warm }]} />
+                    <Text style={[typo.caption, { color: theme.warm, fontWeight: "700", flex: 1 }]}>
+                      {pendingSyncCount} message{pendingSyncCount === 1 ? "" : "s"} waiting to sync
+                    </Text>
+                  </View>
+                )}
                 <Text
                   style={{ color: theme.muted, fontSize: 13, lineHeight: 18, marginBottom: 12 }}
                 >
@@ -1552,6 +1580,87 @@ export function SettingsScreen({
                   </Text>
                 </TouchableOpacity>
               )}
+
+              {onRestoreData && (
+                <View style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => setShowRestoreBox((v) => !v)}
+                    style={styles.listRow}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14.5 }}>
+                        Restore from JSON Backup
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 12.5 }}>
+                        Import a previous Aira export onto this device
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+                      {showRestoreBox ? "Close" : "Restore"}
+                    </Text>
+                  </TouchableOpacity>
+                  {showRestoreBox && (
+                    <View style={[styles.groupPadding, { paddingTop: 0, gap: 10 }]}>
+                      <TextInput
+                        style={[
+                          styles.fieldInput,
+                          {
+                            backgroundColor: theme.bg,
+                            color: theme.text,
+                            borderColor: theme.border,
+                            minHeight: 84,
+                          },
+                        ]}
+                        placeholder="Paste your exported Aira JSON backup here..."
+                        placeholderTextColor={theme.muted}
+                        value={restoreJson}
+                        onChangeText={setRestoreJson}
+                        multiline
+                        textAlignVertical="top"
+                      />
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        disabled={restoringJson || !restoreJson.trim()}
+                        onPress={async () => {
+                          setRestoringJson(true);
+                          try {
+                            await onRestoreData(restoreJson);
+                            setRestoreJson("");
+                            setShowRestoreBox(false);
+                            Alert.alert("Restored", "Your backup data has been imported.");
+                          } catch (err) {
+                            Alert.alert(
+                              "Restore Failed",
+                              err instanceof Error ? err.message : "Invalid JSON backup.",
+                            );
+                          } finally {
+                            setRestoringJson(false);
+                          }
+                        }}
+                        style={[
+                          styles.smallBtn,
+                          {
+                            backgroundColor: restoreJson.trim()
+                              ? theme.accent
+                              : theme.surfaceAlt,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color: restoreJson.trim() ? "#FFFFFF" : theme.muted,
+                            fontWeight: "700",
+                            fontSize: 13.5,
+                          }}
+                        >
+                          {restoringJson ? "Restoring…" : "Import Backup"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              )}
             </View>
           </View>
         </View>
@@ -1783,11 +1892,21 @@ export function SettingsScreen({
             <MenuRow
               title="Server & Sync"
               subtitle={
-                backendHealth.online
-                  ? `Connected${backendHealth.model ? ` · ${backendHealth.model}` : ""}`
-                  : "Offline · will sync when back online"
+                pendingSyncCount > 0
+                  ? `${pendingSyncCount} item${pendingSyncCount === 1 ? "" : "s"} waiting to sync`
+                  : backendHealth.online
+                    ? `Connected${backendHealth.model ? ` · ${backendHealth.model}` : ""}`
+                    : "Offline · will sync when back online"
               }
-              statusColor={backendHealth.online ? theme.success : theme.muted}
+              statusColor={
+                pendingSyncCount > 0
+                  ? theme.warm
+                  : backendHealth.online
+                    ? theme.success
+                    : theme.muted
+              }
+              badge={pendingSyncCount > 0 ? `${pendingSyncCount} queued` : undefined}
+              badgeColor={theme.warm}
               onPress={() => setSubPage("sync")}
               theme={theme}
               typo={typo}

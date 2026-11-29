@@ -111,6 +111,17 @@ async function enqueueForSync(
   await FileSystem.writeAsStringAsync(QUEUE_PATH, JSON.stringify(queue));
 }
 
+export async function getSyncQueueCount(): Promise<number> {
+  try {
+    const info = await FileSystem.getInfoAsync(QUEUE_PATH);
+    if (!info.exists) return 0;
+    const queue = JSON.parse(await FileSystem.readAsStringAsync(QUEUE_PATH));
+    return Array.isArray(queue) ? queue.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function flushSyncQueue(userId: string) {
   try {
     const info = await FileSystem.getInfoAsync(QUEUE_PATH);
@@ -414,11 +425,14 @@ export async function sendMessageLocal(
     loadUserProfile(userId),
   ]);
   const profileBlock = buildProfilePromptContext(userProfile);
+  const sortedMemories = [...memories].sort(
+    (a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)),
+  );
   const memoryBlock =
-    memories.length > 0
-      ? `\n\nSaved memories & past conversation context (reference naturally when helpful):\n${memories
+    sortedMemories.length > 0
+      ? `\n\nSaved memories & past conversation context (reference naturally when helpful):\n${sortedMemories
           .slice(0, 10)
-          .map((m) => `- [${m.category}] ${m.fact}`)
+          .map((m) => `- [${m.category}${m.pinned ? " · pinned" : ""}] ${m.fact}`)
           .join("\n")}`
       : "";
   const fullSystemPrompt = `${SYSTEM_PROMPT} ${PERSONA_TONE[persona]}${profileBlock}${memoryBlock}`;

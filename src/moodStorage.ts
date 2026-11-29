@@ -44,10 +44,20 @@ export const MOOD_OPTIONS: MoodOption[] = [
   },
 ];
 
+export const MOOD_TRIGGER_TAGS = [
+  "Work",
+  "Sleep",
+  "Relationships",
+  "Health",
+  "Money",
+  "Social",
+] as const;
+
 export type MoodEntry = {
   id: string;
   mood: MoodId;
   note?: string;
+  tags?: string[];
   timestamp: string;
 };
 

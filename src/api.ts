@@ -8,6 +8,7 @@ import {
   saveUserProfile,
   UserProfile,
 } from "./profileStorage";
+import { loadSafetyPlan, SafetyPlan, saveSafetyPlan } from "./safetyPlanStorage";
 import { tidyReply } from "./replyStyle";
 import { CRISIS_FALLBACK, isCrisisMessage } from "./safety";
 
@@ -36,6 +37,7 @@ export type CompanionMemory = {
   category: "preference" | "goal" | "context";
   fact: string;
   created_at: string;
+  pinned?: boolean;
 };
 
 export type BackendInsights = {
@@ -399,11 +401,18 @@ export async function fetchRemoteMemories(
     if (!Array.isArray(data?.memories)) return null;
 
     const remote: CompanionMemory[] = data.memories.map(
-      (m: { id: string | number; category: CompanionMemory["category"]; fact: string; created_at: string }) => ({
+      (m: {
+        id: string | number;
+        category: CompanionMemory["category"];
+        fact: string;
+        created_at: string;
+        pinned?: boolean;
+      }) => ({
         id: String(m.id),
         category: m.category,
         fact: m.fact,
         created_at: m.created_at,
+        pinned: Boolean(m.pinned),
       }),
     );
 
@@ -478,6 +487,94 @@ export async function addCompanionMemory(
   }
   await saveLocalMemories(updated);
   return updated;
+}
+
+export async function updateCompanionMemory(
+  userId: string,
+  memoryId: string,
+  patch: {
+    fact?: string;
+    category?: CompanionMemory["category"];
+    pinned?: boolean;
+  },
+): Promise<CompanionMemory[]> {
+  const current = await loadLocalMemories();
+  const updated = current
+    .map((m) =>
+      m.id === memoryId
+        ? {
+            ...m,
+            fact: patch.fact !== undefined ? patch.fact.trim() : m.fact,
+            category: patch.category !== undefined ? patch.category : m.category,
+            pinned: patch.pinned !== undefined ? patch.pinned : m.pinned,
+          }
+        : m,
+    )
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+  await saveLocalMemories(updated);
+
+  if (!memoryId.startsWith("local-")) {
+    try {
+      const base = await getBackendUrl();
+      await fetchWithTimeout(`${base}/memories/${userId}/${memoryId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+    } catch {
+      // Offline — already updated locally
+    }
+  }
+  return updated;
+}
+
+export async function fetchRemoteSafetyPlan(
+  userId: string,
+): Promise<SafetyPlan | null> {
+  try {
+    const base = await getBackendUrl();
+    const resp = await fetchWithTimeout(`${base}/safety-plan/${userId}`, {}, 5000);
+    if (!resp.ok) return loadSafetyPlan(userId);
+    const data = await resp.json();
+    const sp = data?.safety_plan;
+    if (!sp) return loadSafetyPlan(userId);
+    const mapped: SafetyPlan = {
+      warningSigns: sp.warning_signs || "",
+      copingSteps: sp.coping_steps || "",
+      trustedContacts: sp.trusted_contacts || "",
+      safePlaces: sp.safe_places || "",
+      updatedAt: sp.updated_at || new Date().toISOString(),
+    };
+    await saveSafetyPlan(userId, mapped);
+    return mapped;
+  } catch {
+    return loadSafetyPlan(userId);
+  }
+}
+
+export async function saveRemoteSafetyPlan(
+  userId: string,
+  plan: SafetyPlan,
+): Promise<SafetyPlan> {
+  const stamped: SafetyPlan = { ...plan, updatedAt: new Date().toISOString() };
+  await saveSafetyPlan(userId, stamped);
+  try {
+    const base = await getBackendUrl();
+    await fetchWithTimeout(`${base}/safety-plan`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        user_id: userId,
+        warning_signs: stamped.warningSigns,
+        coping_steps: stamped.copingSteps,
+        trusted_contacts: stamped.trustedContacts,
+        safe_places: stamped.safePlaces,
+      }),
+    });
+  } catch {
+    // Offline — local copy already saved
+  }
+  return stamped;
 }
 
 export async function deleteCompanionMemory(
