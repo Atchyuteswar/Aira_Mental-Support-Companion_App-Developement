@@ -10,7 +10,12 @@ import {
 import { ActiveModelInfo, AiEngineMode } from "../api";
 import { FadeInView, ScalePressable } from "../components/Motion";
 import { StoredMessage } from "../llm";
-import { MOOD_OPTIONS, MOOD_TRIGGER_TAGS, MoodEntry, MoodId } from "../moodStorage";
+import {
+  MOOD_OPTIONS,
+  MOOD_TRIGGER_TAGS,
+  MoodEntry,
+  MoodId,
+} from "../moodStorage";
 import { AppTheme } from "../theme";
 import type { UserProfile } from "../profileStorage";
 import type { WellnessSubPage } from "./WellnessScreen";
@@ -42,19 +47,22 @@ const STARTERS: StarterCard[] = [
     id: "calm",
     tag: "Ground",
     title: "Slow racing thoughts",
-    prompt: "My mind is racing a bit right now. Can you help me slow down and ground myself?",
+    prompt:
+      "My mind is racing a bit right now. Can you help me slow down and ground myself?",
   },
   {
     id: "gratitude",
     tag: "Notice",
     title: "Find small wins",
-    prompt: "Help me notice one or two small wins from today, even if the day felt tough.",
+    prompt:
+      "Help me notice one or two small wins from today, even if the day felt tough.",
   },
   {
     id: "vent",
     tag: "Listen",
     title: "Just listen",
-    prompt: "I just need to vent for a minute without trying to fix anything yet.",
+    prompt:
+      "I just need to vent for a minute without trying to fix anything yet.",
   },
 ];
 
@@ -156,24 +164,70 @@ export function HomeScreen({
     const d = new Date();
     d.setDate(d.getDate() - (6 - i));
     const key = d.toDateString();
-    const entry = moodEntries.find((e) => new Date(e.timestamp).toDateString() === key);
+    const entry = moodEntries.find(
+      (e) => new Date(e.timestamp).toDateString() === key,
+    );
     return {
       key,
       label: d.toLocaleDateString([], { weekday: "narrow" }),
       isToday: i === 6,
-      color: entry ? MOOD_OPTIONS.find((m) => m.id === entry.mood)?.color : undefined,
+      color: entry
+        ? MOOD_OPTIONS.find((m) => m.id === entry.mood)?.color
+        : undefined,
     };
   });
   const weekCheckins = weekDays.filter((d) => d.color).length;
   const userMessageCount = messages.filter((m) => m.role === "user").length;
 
-  const shortcuts: { id: string; glyph: string; label: string; hint: string; onPress?: () => void }[] = [
-    { id: "journal", glyph: "✎", label: "Journal", hint: "Write it out", onPress: onOpenJournal },
-    { id: "calm", glyph: "◌", label: "Breathe", hint: "Calm tools", onPress: () => onOpenWellness("breathing") },
-    { id: "insights", glyph: "▤", label: "Insights", hint: "Mood patterns", onPress: () => onOpenWellness("moods") },
-    { id: "history", glyph: "⟲", label: "History", hint: "Past chats", onPress: onOpenHistory },
-    { id: "safety", glyph: "♡", label: "Safety plan", hint: "Helplines", onPress: () => onOpenWellness("safetyplan") },
-    { id: "settings", glyph: "⚙", label: "Settings", hint: "Make it yours", onPress: onOpenSettings },
+  const shortcuts: {
+    id: string;
+    glyph: string;
+    label: string;
+    hint: string;
+    onPress?: () => void;
+  }[] = [
+    {
+      id: "journal",
+      glyph: "✎",
+      label: "Journal",
+      hint: "Write it out",
+      onPress: onOpenJournal,
+    },
+    {
+      id: "calm",
+      glyph: "◌",
+      label: "Breathe",
+      hint: "Calm tools",
+      onPress: () => onOpenWellness("breathing"),
+    },
+    {
+      id: "insights",
+      glyph: "▤",
+      label: "Insights",
+      hint: "Mood patterns",
+      onPress: () => onOpenWellness("moods"),
+    },
+    {
+      id: "history",
+      glyph: "⟲",
+      label: "History",
+      hint: "Past chats",
+      onPress: onOpenHistory,
+    },
+    {
+      id: "safety",
+      glyph: "♡",
+      label: "Safety plan",
+      hint: "Helplines",
+      onPress: () => onOpenWellness("safetyplan"),
+    },
+    {
+      id: "settings",
+      glyph: "⚙",
+      label: "Settings",
+      hint: "Make it yours",
+      onPress: onOpenSettings,
+    },
   ];
 
   const lastMessage = messages[messages.length - 1];
@@ -204,7 +258,10 @@ export function HomeScreen({
             <View style={styles.statusInline}>
               <View style={[styles.dot, { backgroundColor: theme.success }]} />
               <Text
-                style={[typo.caption, { fontFamily: fonts.sansMedium, color: theme.muted }]}
+                style={[
+                  typo.caption,
+                  { fontFamily: fonts.sansMedium, color: theme.muted },
+                ]}
                 numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
               >
@@ -219,7 +276,9 @@ export function HomeScreen({
               {
                 color: theme.text,
                 fontSize: typo.scale(isCompact ? 27 : isTablet ? 34 : 31),
-                lineHeight: Math.round(typo.scale(isCompact ? 27 : isTablet ? 34 : 31) * 1.18),
+                lineHeight: Math.round(
+                  typo.scale(isCompact ? 27 : isTablet ? 34 : 31) * 1.18,
+                ),
               },
             ]}
             maxFontSizeMultiplier={1.25}
@@ -251,7 +310,12 @@ export function HomeScreen({
                 }}
               />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={[typo.rowTitle, { color: theme.text, fontSize: typo.scale(13.5) }]}>
+                <Text
+                  style={[
+                    typo.rowTitle,
+                    { color: theme.text, fontSize: typo.scale(13.5) },
+                  ]}
+                >
                   {reminderSlotLabel
                     ? `${reminderSlotLabel} check-in reminder`
                     : "Gentle check-in reminder"}
@@ -264,7 +328,10 @@ export function HomeScreen({
                 <TouchableOpacity
                   activeOpacity={0.75}
                   onPress={onDismissReminder}
-                  style={[styles.bannerBtn, { backgroundColor: theme.surfaceAlt }]}
+                  style={[
+                    styles.bannerBtn,
+                    { backgroundColor: theme.surfaceAlt },
+                  ]}
                 >
                   <Text style={[typo.pill, { color: theme.muted }]}>Later</Text>
                 </TouchableOpacity>
@@ -294,11 +361,18 @@ export function HomeScreen({
                 }}
               />
               <View style={{ flex: 1, gap: 2 }}>
-                <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: "700" }}>
+                <Text
+                  style={{
+                    color: theme.text,
+                    fontSize: 13.5,
+                    fontWeight: "700",
+                  }}
+                >
                   Personalize how Aira supports you
                 </Text>
                 <Text style={{ color: theme.muted, fontSize: 12 }}>
-                  Share your name, focus areas &amp; boundaries — saved to Aira’s memory.
+                  Share your name, focus areas &amp; boundaries — saved to
+                  Aira’s memory.
                 </Text>
               </View>
               <TouchableOpacity
@@ -306,7 +380,13 @@ export function HomeScreen({
                 onPress={onOpenProfileSetup}
                 style={[styles.bannerBtn, { backgroundColor: theme.warm }]}
               >
-                <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>
+                <Text
+                  style={{
+                    color: "#FFFFFF",
+                    fontWeight: "700",
+                    fontSize: 12.5,
+                  }}
+                >
                   Set Up
                 </Text>
               </TouchableOpacity>
@@ -323,7 +403,9 @@ export function HomeScreen({
             ]}
           >
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: "700" }}>
+              <Text
+                style={{ color: theme.text, fontSize: 13.5, fontWeight: "700" }}
+              >
                 Model update available ({availableModelUpdate.version})
               </Text>
               <Text style={{ color: theme.muted, fontSize: 12 }}>
@@ -336,7 +418,9 @@ export function HomeScreen({
               onPress={onDownloadModel}
               style={[styles.bannerBtn, { backgroundColor: theme.accent }]}
             >
-              <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>
+              <Text
+                style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}
+              >
                 Update
               </Text>
             </TouchableOpacity>
@@ -352,12 +436,16 @@ export function HomeScreen({
             ]}
           >
             <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ color: theme.text, fontSize: 13.5, fontWeight: "600" }}>
+              <Text
+                style={{ color: theme.text, fontSize: 13.5, fontWeight: "600" }}
+              >
                 {modelStatus === "verifying" && "Verifying on-device model..."}
-                {modelStatus === "loading" && "Loading on-device model into memory..."}
+                {modelStatus === "loading" &&
+                  "Loading on-device model into memory..."}
                 {modelStatus === "downloading" &&
                   `Downloading on-device model (${downloadProgress}%)...`}
-                {modelStatus === "not_downloaded" && "On-device model not downloaded"}
+                {modelStatus === "not_downloaded" &&
+                  "On-device model not downloaded"}
                 {modelStatus === "error" && "On-device model unavailable"}
               </Text>
               <Text style={{ color: theme.muted, fontSize: 12 }}>
@@ -372,9 +460,18 @@ export function HomeScreen({
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={onDownloadModel}
-                style={[styles.bannerBtn, { backgroundColor: theme.accentSoft }]}
+                style={[
+                  styles.bannerBtn,
+                  { backgroundColor: theme.accentSoft },
+                ]}
               >
-                <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 12.5 }}>
+                <Text
+                  style={{
+                    color: theme.accent,
+                    fontWeight: "700",
+                    fontSize: 12.5,
+                  }}
+                >
                   Download
                 </Text>
               </TouchableOpacity>
@@ -387,13 +484,13 @@ export function HomeScreen({
           <ScalePressable
             scaleTo={0.975}
             onPress={onOpenChat}
-            style={[
-              styles.heroCard,
-              { backgroundColor: theme.accent },
-            ]}
+            style={[styles.heroCard, { backgroundColor: theme.accent }]}
           >
             <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-              <Text style={[typo.sectionLabel, styles.heroEyebrow]} maxFontSizeMultiplier={1.2}>
+              <Text
+                style={[typo.sectionLabel, styles.heroEyebrow]}
+                maxFontSizeMultiplier={1.2}
+              >
                 {messages.length > 1 ? "CONTINUE THREAD" : "NEW CONVERSATION"}
               </Text>
               <Text
@@ -405,13 +502,18 @@ export function HomeScreen({
                   : "What's on your mind today?"}
               </Text>
               {lastMessage && (
-                <Text style={[typo.bodySmall, styles.heroPreview]} numberOfLines={2}>
+                <Text
+                  style={[typo.bodySmall, styles.heroPreview]}
+                  numberOfLines={2}
+                >
                   {lastMessage.content}
                 </Text>
               )}
             </View>
             <View style={styles.heroArrow}>
-              <Text style={{ color: theme.accent, fontSize: 17, fontWeight: "700" }}>
+              <Text
+                style={{ color: theme.accent, fontSize: 17, fontWeight: "700" }}
+              >
                 →
               </Text>
             </View>
@@ -420,7 +522,12 @@ export function HomeScreen({
 
         {/* Quick Shortcuts */}
         <FadeInView delay={90} distance={12} style={{ gap: 10 }}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>Quick access</Text>
+          <Text
+            style={[styles.sectionTitle, { color: theme.text }]}
+            maxFontSizeMultiplier={1.3}
+          >
+            Quick access
+          </Text>
           <View style={styles.shortcutGrid}>
             {shortcuts
               .filter((s) => s.onPress)
@@ -431,21 +538,41 @@ export function HomeScreen({
                     onPress={s.onPress!}
                     style={[
                       styles.shortcutTile,
-                      { backgroundColor: theme.surface, borderColor: theme.border },
+                      {
+                        backgroundColor: theme.surface,
+                        borderColor: theme.border,
+                      },
                     ]}
                   >
-                    <View style={[styles.shortcutIcon, { backgroundColor: theme.accentSoft }]}>
-                      <Text style={{ color: theme.accent, fontSize: 18, fontWeight: "700" }}>
+                    <View
+                      style={[
+                        styles.shortcutIcon,
+                        { backgroundColor: theme.accentSoft },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          color: theme.accent,
+                          fontSize: 18,
+                          fontWeight: "700",
+                        }}
+                      >
                         {s.glyph}
                       </Text>
                     </View>
                     <Text
-                      style={[typo.rowTitle, { color: theme.text, fontSize: typo.scale(13.5) }]}
+                      style={[
+                        typo.rowTitle,
+                        { color: theme.text, fontSize: typo.scale(13.5) },
+                      ]}
                       numberOfLines={1}
                     >
                       {s.label}
                     </Text>
-                    <Text style={[typo.caption, { color: theme.muted }]} numberOfLines={1}>
+                    <Text
+                      style={[typo.caption, { color: theme.muted }]}
+                      numberOfLines={1}
+                    >
                       {s.hint}
                     </Text>
                   </ScalePressable>
@@ -458,11 +585,21 @@ export function HomeScreen({
         <FadeInView
           delay={105}
           distance={12}
-          style={[styles.weekCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+          style={[
+            styles.weekCard,
+            { backgroundColor: theme.surface, borderColor: theme.border },
+          ]}
         >
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>Your week</Text>
-            <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "500" }}>
+            <Text
+              style={[styles.sectionTitle, { color: theme.text }]}
+              maxFontSizeMultiplier={1.3}
+            >
+              Your week
+            </Text>
+            <Text
+              style={{ color: theme.muted, fontSize: 12.5, fontWeight: "500" }}
+            >
               {weekCheckins}/7 check-ins
             </Text>
           </View>
@@ -493,16 +630,37 @@ export function HomeScreen({
           </View>
           <View style={[styles.statRow, { borderTopColor: theme.border }]}>
             <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.2}>{streakDays}</Text>
-              <Text style={[typo.caption, { color: theme.muted }]}>day streak</Text>
+              <Text
+                style={[styles.statValue, { color: theme.text }]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {streakDays}
+              </Text>
+              <Text style={[typo.caption, { color: theme.muted }]}>
+                day streak
+              </Text>
             </View>
             <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.2}>{moodEntries.length}</Text>
-              <Text style={[typo.caption, { color: theme.muted }]}>check-ins</Text>
+              <Text
+                style={[styles.statValue, { color: theme.text }]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {moodEntries.length}
+              </Text>
+              <Text style={[typo.caption, { color: theme.muted }]}>
+                check-ins
+              </Text>
             </View>
             <View style={styles.statCol}>
-              <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.2}>{userMessageCount}</Text>
-              <Text style={[typo.caption, { color: theme.muted }]}>messages</Text>
+              <Text
+                style={[styles.statValue, { color: theme.text }]}
+                maxFontSizeMultiplier={1.2}
+              >
+                {userMessageCount}
+              </Text>
+              <Text style={[typo.caption, { color: theme.muted }]}>
+                messages
+              </Text>
             </View>
           </View>
         </FadeInView>
@@ -510,11 +668,20 @@ export function HomeScreen({
         {/* Mood Check-in Strip */}
         <FadeInView delay={120} distance={12} style={{ gap: 10 }}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>
+            <Text
+              style={[styles.sectionTitle, { color: theme.text }]}
+              maxFontSizeMultiplier={1.3}
+            >
               Check-in
             </Text>
             {selectedMoodOption && (
-              <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "500" }}>
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontSize: 12.5,
+                  fontWeight: "500",
+                }}
+              >
                 Logged: {selectedMoodOption.label}
               </Text>
             )}
@@ -544,7 +711,9 @@ export function HomeScreen({
                     },
                   ]}
                 >
-                  <View style={[styles.moodDot, { backgroundColor: m.color }]} />
+                  <View
+                    style={[styles.moodDot, { backgroundColor: m.color }]}
+                  />
                   <Text
                     style={{
                       fontSize: 12.5,
@@ -618,7 +787,13 @@ export function HomeScreen({
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
-              <Text style={{ color: theme.accent, fontWeight: "600", fontSize: 13.5 }}>
+              <Text
+                style={{
+                  color: theme.accent,
+                  fontWeight: "600",
+                  fontSize: 13.5,
+                }}
+              >
                 Talk about feeling {selectedMoodOption.label.toLowerCase()} →
               </Text>
             </TouchableOpacity>
@@ -627,7 +802,10 @@ export function HomeScreen({
 
         {/* Conversation Starters */}
         <FadeInView delay={180} distance={12} style={{ gap: 10 }}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>
+          <Text
+            style={[styles.sectionTitle, { color: theme.text }]}
+            maxFontSizeMultiplier={1.3}
+          >
             Prompts
           </Text>
           <View style={styles.starterGrid}>
@@ -652,10 +830,19 @@ export function HomeScreen({
                     },
                   ]}
                 >
-                  <Text style={[typo.sectionLabel, { color: theme.warm, fontSize: typo.scale(10) }]} maxFontSizeMultiplier={1.2}>
+                  <Text
+                    style={[
+                      typo.sectionLabel,
+                      { color: theme.warm, fontSize: typo.scale(10) },
+                    ]}
+                    maxFontSizeMultiplier={1.2}
+                  >
                     {s.tag.toUpperCase()}
                   </Text>
-                  <Text style={[typo.rowTitle, { color: theme.text }]} numberOfLines={2}>
+                  <Text
+                    style={[typo.rowTitle, { color: theme.text }]}
+                    numberOfLines={2}
+                  >
                     {s.title}
                   </Text>
                 </ScalePressable>
@@ -676,16 +863,20 @@ export function HomeScreen({
           <Text style={[typo.sectionLabel, { color: theme.muted }]}>
             DAILY REFLECTION
           </Text>
-          <Text style={[typo.quote, { color: theme.text }]}>
-            “{dayPrompt}”
-          </Text>
+          <Text style={[typo.quote, { color: theme.text }]}>“{dayPrompt}”</Text>
           <View style={styles.reflectionActions}>
             <TouchableOpacity
               activeOpacity={0.75}
               onPress={() => onStartChatWithPrompt(dayPrompt)}
               style={styles.textActionBtn}
             >
-              <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+              <Text
+                style={{
+                  color: theme.accent,
+                  fontWeight: "700",
+                  fontSize: 13.5,
+                }}
+              >
                 Write about this →
               </Text>
             </TouchableOpacity>
@@ -694,7 +885,13 @@ export function HomeScreen({
               onPress={() => onOpenWellness("breathing")}
               style={styles.textActionBtn}
             >
-              <Text style={{ color: theme.muted, fontWeight: "600", fontSize: 13.5 }}>
+              <Text
+                style={{
+                  color: theme.muted,
+                  fontWeight: "600",
+                  fontSize: 13.5,
+                }}
+              >
                 Breathing exercise
               </Text>
             </TouchableOpacity>
