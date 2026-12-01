@@ -226,17 +226,69 @@ async function clearPendingDownloadSnapshot(): Promise<void> {
   );
 }
 
-export async function pauseModelDownload(): Promise<PendingDownloadSnapshot | null> {
+let lastProgressTimestamp = 0;
+
+export function isDownloadStalled(staleMs = 5000): boolean {
+  if (!activeDownloadTask) return false;
+  if (lastProgressTimestamp === 0) return false;
+  return Date.now() - lastProgressTimestamp >= staleMs;
+}
+
+export async function snapshotActiveDownload(): Promise<PendingDownloadSnapshot | null> {
   if (!activeDownloadTask || !activeDownloadVersion) {
     return getPendingDownloadSnapshot();
   }
   try {
-    const paused = await activeDownloadTask.pauseAsync();
+    const sav = activeDownloadTask.savable();
     const snapshot: PendingDownloadSnapshot = {
       version: activeDownloadVersion,
-      url: paused.url,
-      fileUri: paused.fileUri,
-      resumeData: paused.resumeData,
+      url: sav.url,
+      fileUri: sav.fileUri,
+      resumeData: sav.resumeData,
+      percent: lastKnownProgress.percent,
+      writtenMB: lastKnownProgress.writtenMB,
+      totalMB: lastKnownProgress.totalMB,
+    };
+    await savePendingDownloadSnapshot(snapshot);
+    return snapshot;
+  } catch {
+    return getPendingDownloadSnapshot();
+  }
+}
+
+export async function abortAndResetActiveDownload(): Promise<PendingDownloadSnapshot | null> {
+  const snap = await snapshotActiveDownload();
+  const task = activeDownloadTask;
+  activeDownloadTask = null;
+  activeDownloadVersion = null;
+  lastProgressTimestamp = 0;
+  if (task) {
+    // Guard with a 2s timeout so a stuck native pauseAsync never hangs the UI
+    await Promise.race([
+      task.pauseAsync().catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+    ]);
+  }
+  return snap;
+}
+
+export async function pauseModelDownload(): Promise<PendingDownloadSnapshot | null> {
+  if (!activeDownloadTask || !activeDownloadVersion) {
+    return getPendingDownloadSnapshot();
+  }
+  const task = activeDownloadTask;
+  const version = activeDownloadVersion;
+  try {
+    const paused = await Promise.race([
+      task.pauseAsync(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    const sav = paused ?? task.savable();
+    const snapshot: PendingDownloadSnapshot = {
+      version,
+      url: sav.url,
+      fileUri: sav.fileUri,
+      resumeData: sav.resumeData,
       percent: lastKnownProgress.percent,
       writtenMB: lastKnownProgress.writtenMB,
       totalMB: lastKnownProgress.totalMB,
@@ -244,8 +296,12 @@ export async function pauseModelDownload(): Promise<PendingDownloadSnapshot | nu
     await savePendingDownloadSnapshot(snapshot);
     activeDownloadTask = null;
     activeDownloadVersion = null;
+    lastProgressTimestamp = 0;
     return snapshot;
   } catch {
+    activeDownloadTask = null;
+    activeDownloadVersion = null;
+    lastProgressTimestamp = 0;
     return getPendingDownloadSnapshot();
   }
 }
@@ -312,6 +368,7 @@ export async function downloadModel(
     totalBytesWritten: number;
     totalBytesExpectedToWrite: number;
   }) => {
+    lastProgressTimestamp = Date.now();
     if (totalBytesExpectedToWrite <= 0) return;
     const pct = Math.min(
       100,
@@ -352,21 +409,43 @@ export async function downloadModel(
     pending?.fileUri === tempPath &&
     Boolean(pending?.resumeData);
 
+  const downloadOptions: FileSystem.DownloadOptions = {
+    headers,
+    sessionType: FileSystem.FileSystemSessionType.BACKGROUND,
+  };
+
   const downloadResumable = FileSystem.createDownloadResumable(
     url,
     tempPath,
-    { headers },
+    downloadOptions,
     handleProgress,
     canResume ? pending?.resumeData : undefined,
   );
 
   activeDownloadTask = downloadResumable;
   activeDownloadVersion = version;
+  lastProgressTimestamp = Date.now();
 
   try {
-    const result = canResume
-      ? await downloadResumable.resumeAsync()
-      : await downloadResumable.downloadAsync();
+    let result: FileSystem.FileSystemDownloadResult | undefined;
+    if (canResume) {
+      try {
+        result = await downloadResumable.resumeAsync();
+      } catch {
+        // Fallback to fresh background download if resumeData expired or server rejected Range
+        const freshResumable = FileSystem.createDownloadResumable(
+          url,
+          tempPath,
+          downloadOptions,
+          handleProgress,
+        );
+        activeDownloadTask = freshResumable;
+        lastProgressTimestamp = Date.now();
+        result = await freshResumable.downloadAsync();
+      }
+    } else {
+      result = await downloadResumable.downloadAsync();
+    }
 
     if (!result) {
       // Download was paused manually or by OS backgrounding — keep snapshot intact
@@ -381,9 +460,10 @@ export async function downloadModel(
 
     return await finalizeDownloadedModel(version, tempPath, previousVersion);
   } finally {
-    if (activeDownloadTask === downloadResumable) {
+    if (activeDownloadTask === downloadResumable || activeDownloadVersion === version) {
       activeDownloadTask = null;
       activeDownloadVersion = null;
+      lastProgressTimestamp = 0;
     }
   }
 }

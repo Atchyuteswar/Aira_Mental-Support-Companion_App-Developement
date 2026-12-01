@@ -24,7 +24,7 @@ export function AuthScreen({
   theme: AppTheme;
   horizontalPad: number;
   isWide: boolean;
-  onAuthenticated: (session: AuthSession) => void;
+  onAuthenticated: (session: AuthSession) => void | Promise<void>;
   onContinueAsGuest: () => void;
 }) {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -46,7 +46,7 @@ export function AuthScreen({
         mode === "register"
           ? await registerAccount(email, password, displayName)
           : await loginAccount(email, password);
-      onAuthenticated(session);
+      await onAuthenticated(session);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reach server.");
     } finally {

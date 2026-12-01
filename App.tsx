@@ -98,16 +98,19 @@ import {
   saveJournalEntries,
 } from "./src/journalStorage";
 import {
+  abortAndResetActiveDownload,
   downloadModel,
   DownloadProgressInfo,
   flushSyncQueue,
   getPendingDownloadSnapshot,
   getSyncQueueCount,
+  isDownloadStalled,
   loadLocalHistory,
   loadLocalModel,
   pauseModelDownload,
   saveLocalHistory,
   sendMessageLocal,
+  snapshotActiveDownload,
   StoredMessage,
   verifyLocalModel,
 } from "./src/llm";
@@ -283,6 +286,9 @@ function AppRoot() {
   });
   const appLockEnabledRef = useRef(appLockEnabled);
   appLockEnabledRef.current = appLockEnabled;
+  const downloadingVersionRef = useRef(downloadingVersion);
+  downloadingVersionRef.current = downloadingVersion;
+  const stallCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [streamingText, setStreamingText] = useState("");
@@ -518,38 +524,54 @@ function AppRoot() {
 
   const handleAuthenticated = async (session: AuthSession) => {
     await saveAuthSession(session);
-    setAuthSession(session);
-    setGuestMode(false);
     const uid = session.user.id;
     const localProf = await loadUserProfile(uid);
-    if (localProf) setUserProfile(localProf);
 
+    // Fetch remote profile BEFORE switching out of AuthScreen so returning users
+    // never flash ModelSelectionScreen while their profile is still loading.
+    const remoteProf = await fetchRemoteProfile(uid);
+    const resolvedProfile = remoteProf ?? localProf ?? null;
+
+    if (resolvedProfile) {
+      setUserProfile(resolvedProfile);
+      if (resolvedProfile.onboardingCompleted) {
+        setModelChoiceDone(true);
+      }
+      if (resolvedProfile.supportStyle && resolvedProfile.onboardingCompleted) {
+        setPersona(resolvedProfile.supportStyle);
+        saveAppPreferences({ persona: resolvedProfile.supportStyle });
+      }
+    } else {
+      setUserProfile(null);
+    }
+
+    setProfileChecked(true);
+    setAuthSession(session);
+    setGuestMode(false);
+
+    // Background data sync after entering the app
     flushSyncQueue(uid);
     if (moodEntries.length > 0) syncMoodsToBackend(uid, moodEntries);
     if (journalEntries.length > 0) pushJournalEntries(uid, journalEntries);
-    if (localProf) saveRemoteProfile(uid, localProf);
+    if (localProf && !remoteProf) saveRemoteProfile(uid, localProf);
 
-    const [res, mergedMemories, remoteJournal, remoteProf] = await Promise.all([
+    Promise.all([
       fetchBackendInsights(uid),
       fetchRemoteMemories(uid),
       fetchRemoteJournal(uid),
-      fetchRemoteProfile(uid),
-    ]);
-    if (res) setInsights(res);
-    if (mergedMemories) setMemories(mergedMemories);
-    if (remoteJournal) {
-      const merged = mergeJournalEntries(journalEntries, remoteJournal);
-      setJournalEntries(merged);
-      saveJournalEntries(merged);
-    }
-    if (remoteProf) {
-      setUserProfile(remoteProf);
-      setPersona(remoteProf.supportStyle);
-      saveAppPreferences({ persona: remoteProf.supportStyle });
-    } else if (!localProf) {
-      setUserProfile(null);
-    }
-    setProfileChecked(true);
+      fetchUserStorageUsage(uid),
+      fetchRemoteSafetyPlan(uid),
+    ]).then(([res, mergedMemories, remoteJournal, usage, remotePlan]) => {
+      if (res) setInsights(res);
+      if (mergedMemories) setMemories(mergedMemories);
+      if (usage) setStorageUsage(usage);
+      if (remotePlan) setSafetyPlan(remotePlan);
+      if (remoteJournal) {
+        const merged = mergeJournalEntries(journalEntries, remoteJournal);
+        setJournalEntries(merged);
+        saveJournalEntries(merged);
+      }
+    });
   };
 
   const handleSignOut = async () => {
@@ -728,6 +750,10 @@ function AppRoot() {
         if (backgroundedAtRef.current === null) {
           backgroundedAtRef.current = Date.now();
         }
+        // Persist resumable snapshot right away so progress survives OS backgrounding
+        if (downloadInFlightRef.current) {
+          snapshotActiveDownload().catch(() => {});
+        }
         return;
       }
 
@@ -739,7 +765,24 @@ function AppRoot() {
           setAppLocked(true);
         }
 
-        if (!downloadInFlightRef.current && !manualPauseRef.current) {
+        if (stallCheckTimerRef.current) {
+          clearTimeout(stallCheckTimerRef.current);
+          stallCheckTimerRef.current = null;
+        }
+
+        if (downloadInFlightRef.current) {
+          // Verify whether the background download is still receiving bytes;
+          // if Android dropped the socket while backgrounded, auto-recover & resume.
+          stallCheckTimerRef.current = setTimeout(async () => {
+            if (downloadInFlightRef.current && isDownloadStalled(3000)) {
+              await abortAndResetActiveDownload();
+              downloadInFlightRef.current = false;
+              if (!manualPauseRef.current) {
+                startDownloadTask(downloadingVersionRef.current);
+              }
+            }
+          }, 2500);
+        } else if (!manualPauseRef.current) {
           getPendingDownloadSnapshot().then((pending) => {
             if (pending) {
               startDownloadTask(pending.version);
@@ -764,7 +807,10 @@ function AppRoot() {
         }
       }
     });
-    return () => sub.remove();
+    return () => {
+      if (stallCheckTimerRef.current) clearTimeout(stallCheckTimerRef.current);
+      sub.remove();
+    };
   }, []);
 
   const handleRefreshManifest = async () => {
@@ -784,7 +830,13 @@ function AppRoot() {
   };
 
   const startDownloadTask = async (versionOverride?: string) => {
-    if (downloadInFlightRef.current || Platform.OS === "web") return;
+    if (Platform.OS === "web") return;
+    if (downloadInFlightRef.current) {
+      // If a previous download stalled after backgrounding, recover instead of ignoring the tap
+      if (!isDownloadStalled(4000)) return;
+      await abortAndResetActiveDownload();
+      downloadInFlightRef.current = false;
+    }
     const targetVersion =
       versionOverride ??
       serverActiveModel?.version ??
