@@ -134,7 +134,7 @@ import { JournalScreen } from "./src/screens/JournalScreen";
 import { ModelSelectionScreen } from "./src/screens/ModelSelectionScreen";
 import { OnboardingScreen } from "./src/screens/OnboardingScreen";
 import { SettingsScreen } from "./src/screens/SettingsScreen";
-import { WellnessScreen } from "./src/screens/WellnessScreen";
+import { WellnessScreen, WellnessSubPage } from "./src/screens/WellnessScreen";
 import { darkTheme, lightTheme, ThemeMode } from "./src/theme";
 import { useResponsive } from "./src/useResponsive";
 
@@ -247,6 +247,10 @@ function AppRoot() {
   const [pausedDownloadPercent, setPausedDownloadPercent] = useState<number | null>(null);
   const [modelChoiceDone, setModelChoiceDone] = useState(false);
   const [pickingModel, setPickingModel] = useState(false);
+  const [wellnessLink, setWellnessLink] = useState<{
+    page: WellnessSubPage;
+    nonce: number;
+  } | null>(null);
   const downloadInFlightRef = useRef(false);
   const manualPauseRef = useRef(false);
 
@@ -1219,18 +1223,40 @@ function AppRoot() {
         .filter((m) => !m.isCrisis)
         .map((m) => ({ role: m.role, content: m.content }));
 
-      const res =
-        effectiveEngineMode === "server"
-          ? await sendMessageToServer(uid, text, persona)
-          : await sendMessageLocal(
-            uid,
-            text,
-            history.slice(0, -1),
-            (token) => {
-              streamBufferRef.current += token;
-            },
-            persona,
-          );
+      const sendViaServer = () => sendMessageToServer(uid, text, persona);
+      const sendViaLocal = () =>
+        sendMessageLocal(
+          uid,
+          text,
+          history.slice(0, -1),
+          (token) => {
+            streamBufferRef.current += token;
+          },
+          persona,
+        );
+
+      // Smart fallback: if the preferred engine fails, quietly try the other one.
+      let res: Awaited<ReturnType<typeof sendViaServer>> | Awaited<ReturnType<typeof sendViaLocal>>;
+      if (effectiveEngineMode === "server") {
+        try {
+          res = await sendViaServer();
+        } catch (serverErr) {
+          if (!localModelReady) throw serverErr;
+          streamBufferRef.current = "";
+          res = await sendViaLocal();
+        }
+      } else {
+        try {
+          res = await sendViaLocal();
+        } catch (localErr) {
+          streamBufferRef.current = "";
+          try {
+            res = await sendViaServer();
+          } catch {
+            throw localErr;
+          }
+        }
+      }
 
       if (flushTimerRef.current) clearInterval(flushTimerRef.current);
 
@@ -1415,7 +1441,14 @@ function AppRoot() {
                 onSelectMood={handleSelectMood}
                 onStartChatWithPrompt={handleStartChatWithPrompt}
                 onOpenChat={() => navigate("chat")}
-                onOpenWellness={() => navigate("wellness")}
+                onOpenWellness={(page) => {
+                  if (page) setWellnessLink({ page, nonce: Date.now() });
+                  navigate("wellness");
+                }}
+                onOpenJournal={() => navigate("journal")}
+                userProfile={userProfile}
+                onOpenHistory={() => navigate("chat", "history")}
+                onOpenSettings={() => navigate("settings")}
               />
             </ScreenView>
 
@@ -1478,6 +1511,7 @@ function AppRoot() {
 
             <ScreenView active={activeTab === "wellness"} mounted={visitedTabs.wellness}>
               <WellnessScreen
+                deepLink={wellnessLink}
                 theme={theme}
                 horizontalPad={horizontalPad}
                 maxWidth={maxWidth}

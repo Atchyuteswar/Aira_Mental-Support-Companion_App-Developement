@@ -2024,7 +2024,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 42,
+    minHeight: 44,
   },
   menuRow: {
     flexDirection: "row",

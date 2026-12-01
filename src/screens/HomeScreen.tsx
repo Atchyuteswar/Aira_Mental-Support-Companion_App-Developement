@@ -12,6 +12,9 @@ import { FadeInView, ScalePressable } from "../components/Motion";
 import { StoredMessage } from "../llm";
 import { MOOD_OPTIONS, MOOD_TRIGGER_TAGS, MoodEntry, MoodId } from "../moodStorage";
 import { AppTheme } from "../theme";
+import { buildSuggestions, personalTagline } from "../personalization";
+import type { UserProfile } from "../profileStorage";
+import type { WellnessSubPage } from "./WellnessScreen";
 import { fonts, useTypography } from "../typography";
 
 export type ModelStatus =
@@ -94,6 +97,10 @@ export function HomeScreen({
   onStartChatWithPrompt,
   onOpenChat,
   onOpenWellness,
+  onOpenJournal,
+  onOpenHistory,
+  onOpenSettings,
+  userProfile,
 }: {
   theme: AppTheme;
   horizontalPad: number;
@@ -117,7 +124,11 @@ export function HomeScreen({
   onSelectMood: (mood: MoodId, note?: string, tags?: string[]) => void;
   onStartChatWithPrompt: (prompt: string) => void;
   onOpenChat: () => void;
-  onOpenWellness: () => void;
+  onOpenWellness: (page?: WellnessSubPage) => void;
+  onOpenJournal?: () => void;
+  onOpenHistory?: () => void;
+  onOpenSettings?: () => void;
+  userProfile?: UserProfile | null;
 }) {
   const typo = useTypography();
   const [moodNote, setMoodNote] = useState("");
@@ -141,6 +152,37 @@ export function HomeScreen({
   const selectedMoodOption = MOOD_OPTIONS.find(
     (m) => m.id === latestTodayMood?.mood,
   );
+
+  const weekDays = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    const key = d.toDateString();
+    const entry = moodEntries.find((e) => new Date(e.timestamp).toDateString() === key);
+    return {
+      key,
+      label: d.toLocaleDateString([], { weekday: "narrow" }),
+      isToday: i === 6,
+      color: entry ? MOOD_OPTIONS.find((m) => m.id === entry.mood)?.color : undefined,
+    };
+  });
+  const weekCheckins = weekDays.filter((d) => d.color).length;
+  const userMessageCount = messages.filter((m) => m.role === "user").length;
+
+  const shortcuts: { id: string; glyph: string; label: string; hint: string; onPress?: () => void }[] = [
+    { id: "journal", glyph: "✎", label: "Journal", hint: "Write it out", onPress: onOpenJournal },
+    { id: "calm", glyph: "◌", label: "Breathe", hint: "Calm tools", onPress: () => onOpenWellness("breathing") },
+    { id: "insights", glyph: "▤", label: "Insights", hint: "Mood patterns", onPress: () => onOpenWellness("moods") },
+    { id: "history", glyph: "⟲", label: "History", hint: "Past chats", onPress: onOpenHistory },
+    { id: "safety", glyph: "♡", label: "Safety plan", hint: "Helplines", onPress: () => onOpenWellness("safetyplan") },
+    { id: "settings", glyph: "⚙", label: "Settings", hint: "Make it yours", onPress: onOpenSettings },
+  ];
+
+  const suggestions = buildSuggestions(userProfile ?? null, moodEntries, now);
+  const runSuggestion = (s: (typeof suggestions)[number]) => {
+    if (s.action.type === "chat") onStartChatWithPrompt(s.action.prompt);
+    else if (s.action.type === "tool") onOpenWellness(s.action.page);
+    else onOpenJournal?.();
+  };
 
   const lastMessage = messages[messages.length - 1];
   const dayPrompt = DAILY_PROMPTS[now.getDate() % DAILY_PROMPTS.length];
@@ -384,10 +426,138 @@ export function HomeScreen({
           </ScalePressable>
         </FadeInView>
 
+        {/* Personalised "For you" suggestions */}
+        <FadeInView delay={80} distance={12} style={{ gap: 10 }}>
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>For you</Text>
+            <Text
+              style={{ color: theme.muted, fontSize: 12, fontWeight: "500", flexShrink: 1 }}
+              numberOfLines={1}
+            >
+              {personalTagline(userProfile ?? null, now)}
+            </Text>
+          </View>
+          {suggestions.map((s) => (
+            <ScalePressable
+              key={s.id}
+              scaleTo={0.97}
+              onPress={() => runSuggestion(s)}
+              style={[
+                styles.suggestionRow,
+                { backgroundColor: theme.surface, borderColor: theme.border },
+              ]}
+            >
+              <View style={[styles.shortcutIcon, { backgroundColor: theme.accentSoft, marginBottom: 0 }]}>
+                <Text style={{ color: theme.accent, fontSize: 18, fontWeight: "700" }}>
+                  {s.glyph}
+                </Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={[typo.rowTitle, { color: theme.text }]} numberOfLines={1}>
+                  {s.title}
+                </Text>
+                <Text style={[typo.caption, { color: theme.muted }]} numberOfLines={2}>
+                  {s.subtitle}
+                </Text>
+              </View>
+              <Text style={{ color: theme.accent, fontSize: 16, fontWeight: "700" }}>→</Text>
+            </ScalePressable>
+          ))}
+        </FadeInView>
+
+        {/* Quick Shortcuts */}
+        <FadeInView delay={90} distance={12} style={{ gap: 10 }}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>Quick access</Text>
+          <View style={styles.shortcutGrid}>
+            {shortcuts
+              .filter((s) => s.onPress)
+              .map((s) => (
+                <View key={s.id} style={styles.shortcutCell}>
+                  <ScalePressable
+                    scaleTo={0.95}
+                    onPress={s.onPress!}
+                    style={[
+                      styles.shortcutTile,
+                      { backgroundColor: theme.surface, borderColor: theme.border },
+                    ]}
+                  >
+                    <View style={[styles.shortcutIcon, { backgroundColor: theme.accentSoft }]}>
+                      <Text style={{ color: theme.accent, fontSize: 18, fontWeight: "700" }}>
+                        {s.glyph}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[typo.rowTitle, { color: theme.text, fontSize: typo.scale(13.5) }]}
+                      numberOfLines={1}
+                    >
+                      {s.label}
+                    </Text>
+                    <Text style={[typo.caption, { color: theme.muted }]} numberOfLines={1}>
+                      {s.hint}
+                    </Text>
+                  </ScalePressable>
+                </View>
+              ))}
+          </View>
+        </FadeInView>
+
+        {/* Week at a glance */}
+        <FadeInView
+          delay={105}
+          distance={12}
+          style={[styles.weekCard, { backgroundColor: theme.surface, borderColor: theme.border }]}
+        >
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>Your week</Text>
+            <Text style={{ color: theme.muted, fontSize: 12.5, fontWeight: "500" }}>
+              {weekCheckins}/7 check-ins
+            </Text>
+          </View>
+          <View style={styles.weekRow}>
+            {weekDays.map((d) => (
+              <View key={d.key} style={styles.weekDayCol}>
+                <View
+                  style={[
+                    styles.weekDot,
+                    {
+                      backgroundColor: d.color ?? "transparent",
+                      borderColor: d.color ?? theme.border,
+                      borderWidth: d.isToday && !d.color ? 1.5 : 1,
+                    },
+                  ]}
+                />
+                <Text
+                  style={{
+                    color: d.isToday ? theme.accent : theme.muted,
+                    fontSize: 11,
+                    fontWeight: d.isToday ? "700" : "500",
+                  }}
+                >
+                  {d.label}
+                </Text>
+              </View>
+            ))}
+          </View>
+          <View style={[styles.statRow, { borderTopColor: theme.border }]}>
+            <View style={styles.statCol}>
+              <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.2}>{streakDays}</Text>
+              <Text style={[typo.caption, { color: theme.muted }]}>day streak</Text>
+            </View>
+            <View style={styles.statCol}>
+              <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.2}>{moodEntries.length}</Text>
+              <Text style={[typo.caption, { color: theme.muted }]}>check-ins</Text>
+            </View>
+            <View style={styles.statCol}>
+              <Text style={[styles.statValue, { color: theme.text }]} maxFontSizeMultiplier={1.2}>{userMessageCount}</Text>
+              <Text style={[typo.caption, { color: theme.muted }]}>messages</Text>
+            </View>
+          </View>
+        </FadeInView>
+
         {/* Mood Check-in Strip */}
         <FadeInView delay={120} distance={12} style={{ gap: 10 }}>
           <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]}>
+            <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>
               Check-in
             </Text>
             {selectedMoodOption && (
@@ -504,7 +674,7 @@ export function HomeScreen({
 
         {/* Conversation Starters */}
         <FadeInView delay={180} distance={12} style={{ gap: 10 }}>
-          <Text style={[styles.sectionTitle, { color: theme.text }]}>
+          <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>
             Prompts
           </Text>
           <View style={styles.starterGrid}>
@@ -568,7 +738,7 @@ export function HomeScreen({
             </TouchableOpacity>
             <TouchableOpacity
               activeOpacity={0.75}
-              onPress={onOpenWellness}
+              onPress={() => onOpenWellness("breathing")}
               style={styles.textActionBtn}
             >
               <Text style={{ color: theme.muted, fontWeight: "600", fontSize: 13.5 }}>
@@ -663,7 +833,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     borderRadius: 99,
     borderWidth: 1,
-    minHeight: 42,
+    minHeight: 44,
   },
   moodDot: { width: 8, height: 8, borderRadius: 4 },
   noteInput: {
@@ -714,4 +884,40 @@ const styles = StyleSheet.create({
   textActionBtn: {
     paddingVertical: 6,
   },
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 13,
+  },
+  shortcutGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  shortcutCell: { flexBasis: "30%", flexGrow: 1, minWidth: 104 },
+  shortcutTile: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 13,
+    gap: 3,
+    width: "100%",
+  },
+  shortcutIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 6,
+  },
+  weekCard: { borderRadius: 18, borderWidth: 1, padding: 16, gap: 14 },
+  weekRow: { flexDirection: "row", justifyContent: "space-between" },
+  weekDayCol: { alignItems: "center", gap: 6, flex: 1 },
+  weekDot: { width: 22, height: 22, borderRadius: 11 },
+  statRow: {
+    flexDirection: "row",
+    borderTopWidth: 1,
+    paddingTop: 12,
+  },
+  statCol: { flex: 1, alignItems: "center", gap: 2 },
+  statValue: { fontSize: 20, fontWeight: "700", letterSpacing: -0.3 },
 });

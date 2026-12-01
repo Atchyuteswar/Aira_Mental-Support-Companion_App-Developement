@@ -89,7 +89,11 @@ export async function loadAppPreferences(): Promise<AppPreferences> {
       modelChoiceDone: Boolean(parsed?.modelChoiceDone),
     };
   } catch {
-    return { apiBase: DEFAULT_API_BASE, engineMode: "local", persona: "warm" };
+    return {
+      apiBase: DEFAULT_API_BASE,
+      engineMode: "local",
+      persona: "warm",
+    };
   }
 }
 
@@ -284,7 +288,11 @@ export async function sendMessageToServer(
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: userId, message, persona }),
+      body: JSON.stringify({
+        user_id: userId,
+        message,
+        persona,
+      }),
     },
     60000,
   );

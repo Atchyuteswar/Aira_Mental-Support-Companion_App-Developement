@@ -9,7 +9,10 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { ActiveModelInfo, ModelManifest } from "../api";
+import {
+  ActiveModelInfo,
+  ModelManifest,
+} from "../api";
 import { BreathingOrb, FadeInView, ScalePressable } from "../components/Motion";
 import { AppTheme, serifFont } from "../theme";
 

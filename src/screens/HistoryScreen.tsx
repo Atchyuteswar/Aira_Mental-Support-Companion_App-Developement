@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 12,
-    minHeight: 40,
+    minHeight: 44,
     justifyContent: "center",
   },
   searchBox: {

@@ -23,7 +23,7 @@ import { AppTheme } from "../theme";
 import { AppTypography, fonts, useTypography } from "../typography";
 import { WeeklyDigest } from "../weeklyDigest";
 
-type WellnessSubPage =
+export type WellnessSubPage =
   | "breathing"
   | "grounding"
   | "winddown"
@@ -218,6 +218,7 @@ export function WellnessScreen({
   onDeleteMemory,
   onOpenResource,
   onStartChatWithPrompt,
+  deepLink,
 }: {
   theme: AppTheme;
   horizontalPad: number;
@@ -240,9 +241,13 @@ export function WellnessScreen({
   onDeleteMemory: (id: string) => void;
   onOpenResource: (contact: string) => void;
   onStartChatWithPrompt?: (prompt: string) => void;
+  deepLink?: { page: WellnessSubPage; nonce: number } | null;
 }) {
   const typo = useTypography();
   const [subPage, setSubPage] = useState<WellnessSubPage | null>(null);
+  useEffect(() => {
+    if (deepLink) setSubPage(deepLink.page);
+  }, [deepLink]);
   const [breathing, setBreathing] = useState(false);
   const [phaseIdx, setPhaseIdx] = useState(0);
   const [groundStepIdx, setGroundStepIdx] = useState(0);
