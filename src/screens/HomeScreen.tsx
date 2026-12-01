@@ -12,7 +12,6 @@ import { FadeInView, ScalePressable } from "../components/Motion";
 import { StoredMessage } from "../llm";
 import { MOOD_OPTIONS, MOOD_TRIGGER_TAGS, MoodEntry, MoodId } from "../moodStorage";
 import { AppTheme } from "../theme";
-import { buildSuggestions, personalTagline } from "../personalization";
 import type { UserProfile } from "../profileStorage";
 import type { WellnessSubPage } from "./WellnessScreen";
 import { fonts, useTypography } from "../typography";
@@ -176,13 +175,6 @@ export function HomeScreen({
     { id: "safety", glyph: "♡", label: "Safety plan", hint: "Helplines", onPress: () => onOpenWellness("safetyplan") },
     { id: "settings", glyph: "⚙", label: "Settings", hint: "Make it yours", onPress: onOpenSettings },
   ];
-
-  const suggestions = buildSuggestions(userProfile ?? null, moodEntries, now);
-  const runSuggestion = (s: (typeof suggestions)[number]) => {
-    if (s.action.type === "chat") onStartChatWithPrompt(s.action.prompt);
-    else if (s.action.type === "tool") onOpenWellness(s.action.page);
-    else onOpenJournal?.();
-  };
 
   const lastMessage = messages[messages.length - 1];
   const dayPrompt = DAILY_PROMPTS[now.getDate() % DAILY_PROMPTS.length];
