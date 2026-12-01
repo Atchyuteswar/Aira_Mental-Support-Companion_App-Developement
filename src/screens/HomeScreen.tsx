@@ -426,45 +426,6 @@ export function HomeScreen({
           </ScalePressable>
         </FadeInView>
 
-        {/* Personalised "For you" suggestions */}
-        <FadeInView delay={80} distance={12} style={{ gap: 10 }}>
-          <View style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>For you</Text>
-            <Text
-              style={{ color: theme.muted, fontSize: 12, fontWeight: "500", flexShrink: 1 }}
-              numberOfLines={1}
-            >
-              {personalTagline(userProfile ?? null, now)}
-            </Text>
-          </View>
-          {suggestions.map((s) => (
-            <ScalePressable
-              key={s.id}
-              scaleTo={0.97}
-              onPress={() => runSuggestion(s)}
-              style={[
-                styles.suggestionRow,
-                { backgroundColor: theme.surface, borderColor: theme.border },
-              ]}
-            >
-              <View style={[styles.shortcutIcon, { backgroundColor: theme.accentSoft, marginBottom: 0 }]}>
-                <Text style={{ color: theme.accent, fontSize: 18, fontWeight: "700" }}>
-                  {s.glyph}
-                </Text>
-              </View>
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={[typo.rowTitle, { color: theme.text }]} numberOfLines={1}>
-                  {s.title}
-                </Text>
-                <Text style={[typo.caption, { color: theme.muted }]} numberOfLines={2}>
-                  {s.subtitle}
-                </Text>
-              </View>
-              <Text style={{ color: theme.accent, fontSize: 16, fontWeight: "700" }}>→</Text>
-            </ScalePressable>
-          ))}
-        </FadeInView>
-
         {/* Quick Shortcuts */}
         <FadeInView delay={90} distance={12} style={{ gap: 10 }}>
           <Text style={[styles.sectionTitle, { color: theme.text }]} maxFontSizeMultiplier={1.3}>Quick access</Text>
