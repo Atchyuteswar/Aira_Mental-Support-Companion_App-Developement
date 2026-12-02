@@ -16,6 +16,7 @@ import {
 import {
   ActiveModelInfo,
   addCompanionMemory,
+  AdminAnnouncement,
   AiEngineMode,
   BackendHealth,
   BackendInsights,
@@ -32,6 +33,7 @@ import {
   estimateLocalStorageUsage,
   fetchBackendInsights,
   fetchModelManifest,
+  fetchNotificationInbox,
   fetchRemoteHistory,
   fetchRemoteJournal,
   fetchRemoteMemories,
@@ -42,6 +44,7 @@ import {
   loadLocalMemories,
   ModelManifest,
   pushJournalEntries,
+  registerPushToken,
   saveAppPreferences,
   saveLocalMemories,
   saveRemoteProfile,
@@ -94,6 +97,14 @@ import {
   isEncryptedBackup,
 } from "./src/encryptedBackup";
 import { computeProactiveNudge } from "./src/proactiveCheckin";
+import {
+  deliverImmediateLocalNotification,
+  loadSeenAnnouncementIds,
+  markAnnouncementSeen,
+  registerForExpoPushToken,
+  sendTestNotificationNow,
+  syncLocalNotifications,
+} from "./src/localNotifications";
 import { getOrCreateDeviceId } from "./src/deviceId";
 import { useAppNavigation } from "./src/navigation";
 import {
@@ -277,6 +288,7 @@ function AppRoot() {
   const [showSessionPrep, setShowSessionPrep] = useState(false);
   const [anticipatedEvents, setAnticipatedEvents] = useState<AnticipatedEvent[]>([]);
   const [dismissedNudgeId, setDismissedNudgeId] = useState<string | null>(null);
+  const [adminAnnouncement, setAdminAnnouncement] = useState<AdminAnnouncement | null>(null);
   const downloadInFlightRef = useRef(false);
   const manualPauseRef = useRef(false);
 
@@ -1341,6 +1353,54 @@ function AppRoot() {
     }
   };
 
+  // Keep OS local notifications (daily prompt + pattern-aware smart nudges) synced
+  useEffect(() => {
+    if (!authChecked || !profileChecked) return;
+    syncLocalNotifications({
+      reminderPrefs,
+      moodEntries,
+      events: anticipatedEvents,
+      requestPermission: false,
+    }).catch(() => {});
+  }, [authChecked, profileChecked, reminderPrefs, moodEntries, anticipatedEvents]);
+
+  // Register Expo Push Token + check admin broadcast inbox on boot & foreground
+  useEffect(() => {
+    if (!userId || !authChecked) return;
+    let cancelled = false;
+    const syncRemoteNotifications = async () => {
+      try {
+        const token = await registerForExpoPushToken(
+          "0fa7e56c-46be-45b0-a517-b1195fd5d5a2",
+        );
+        if (token && !cancelled) {
+          registerPushToken(userId, token, Platform.OS).catch(() => {});
+        }
+        const [inbox, seen] = await Promise.all([
+          fetchNotificationInbox(userId),
+          loadSeenAnnouncementIds(),
+        ]);
+        if (cancelled) return;
+        const newestUnseen = inbox.find((item) => !seen.includes(item.id));
+        if (newestUnseen) {
+          setAdminAnnouncement(newestUnseen);
+          deliverImmediateLocalNotification(
+            newestUnseen.title,
+            newestUnseen.body,
+          ).catch(() => {});
+        }
+      } catch {}
+    };
+    syncRemoteNotifications();
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") syncRemoteNotifications();
+    });
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
+  }, [userId, authChecked]);
+
   // Support quick-vent deep link (e.g. aira://quick-vent from lock-screen shortcut)
   useEffect(() => {
     const handleUrl = (url: string | null | undefined) => {
@@ -1567,6 +1627,13 @@ function AppRoot() {
                     setDismissedNudgeId(visibleProactiveNudge.id);
                   }
                 }}
+                adminAnnouncement={adminAnnouncement}
+                onDismissAdminAnnouncement={() => {
+                  if (adminAnnouncement) {
+                    markAnnouncementSeen(adminAnnouncement.id).catch(() => {});
+                    setAdminAnnouncement(null);
+                  }
+                }}
                 messages={messages}
                 moodEntries={moodEntries}
                 journalEntries={journalEntries}
@@ -1759,6 +1826,51 @@ function AppRoot() {
                 onChangeReminderPrefs={(next) => {
                   setReminderPrefs(next);
                   saveReminderPrefs(next).catch(() => {});
+                  const turningOn =
+                    (next.enabled && !reminderPrefs.enabled) ||
+                    (next.smartNudgesEnabled !== false &&
+                      reminderPrefs.smartNudgesEnabled === false) ||
+                    next.slot !== reminderPrefs.slot;
+                  syncLocalNotifications({
+                    reminderPrefs: next,
+                    moodEntries,
+                    events: anticipatedEvents,
+                    requestPermission: turningOn,
+                  })
+                    .then((res) => {
+                      if (!turningOn) return;
+                      if (res.status === "denied") {
+                        Alert.alert(
+                          "Notifications Blocked",
+                          "Allow notifications for Aira in your phone's Settings so gentle daily prompts and smart nudges can arrive.",
+                        );
+                      } else if (res.status === "unavailable") {
+                        Alert.alert(
+                          "Rebuild Needed for OS Notifications",
+                          "In-app nudges are active now. Rebuild your dev client once (eas build --profile development) to enable background OS notifications.",
+                        );
+                      }
+                    })
+                    .catch(() => {});
+                }}
+                onSendTestNotification={async () => {
+                  const res = await sendTestNotificationNow();
+                  if (res === "sent") {
+                    Alert.alert(
+                      "Test Scheduled",
+                      "A sample Aira notification will arrive in 2 seconds.",
+                    );
+                  } else if (res === "denied") {
+                    Alert.alert(
+                      "Permission Denied",
+                      "Please allow notifications for Aira in your phone Settings.",
+                    );
+                  } else {
+                    Alert.alert(
+                      "Rebuild Needed",
+                      "expo-notifications was just added to this project. Rebuild your dev client once (eas build --profile development or npx expo run:android) to deliver OS notifications.",
+                    );
+                  }
                 }}
               />
             </ScreenView>

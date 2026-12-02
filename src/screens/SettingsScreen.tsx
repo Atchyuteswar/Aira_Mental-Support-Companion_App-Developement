@@ -222,6 +222,7 @@ export function SettingsScreen({
   onDisableAppLock,
   reminderPrefs,
   onChangeReminderPrefs,
+  onSendTestNotification,
 }: {
   theme: AppTheme;
   horizontalPad: number;
@@ -271,6 +272,7 @@ export function SettingsScreen({
   onDisableAppLock?: () => void;
   reminderPrefs?: ReminderPrefs;
   onChangeReminderPrefs?: (next: ReminderPrefs) => void;
+  onSendTestNotification?: () => Promise<void>;
 }) {
   const typo = useTypography();
   const [subPage, setSubPage] = useState<SettingsSubPage | null>(null);
@@ -1053,7 +1055,7 @@ export function SettingsScreen({
                       Gentle Daily Prompt
                     </Text>
                     <Text style={[typo.caption, { color: theme.muted }]}>
-                      Show a quiet check-in reminder on Today when you haven&apos;t logged yet
+                      Sends a quiet OS notification &amp; Today banner if you haven&apos;t checked in yet
                     </Text>
                   </View>
                   <Text
@@ -1151,6 +1153,29 @@ export function SettingsScreen({
                       })}
                     </View>
                   </View>
+                )}
+
+                {onSendTestNotification && (
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={onSendTestNotification}
+                    style={[
+                      styles.listRow,
+                      { borderTopWidth: 1, borderTopColor: theme.border },
+                    ]}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[typo.rowTitle, { color: theme.text }]}>
+                        Send Test Notification
+                      </Text>
+                      <Text style={[typo.caption, { color: theme.muted }]}>
+                        Fires a sample OS notification in 2 seconds to verify delivery
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+                      Test
+                    </Text>
+                  </TouchableOpacity>
                 )}
               </View>
             </View>

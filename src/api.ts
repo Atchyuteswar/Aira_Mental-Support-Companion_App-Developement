@@ -893,3 +893,51 @@ export async function fetchRemoteHistory(
     return null;
   }
 }
+
+export type AdminAnnouncement = {
+  id: string;
+  target_user_id: string;
+  title: string;
+  body: string;
+  created_at: string;
+};
+
+export async function registerPushToken(
+  userId: string,
+  token: string,
+  platform: string,
+): Promise<boolean> {
+  try {
+    const base = await getBackendUrl();
+    const resp = await fetchWithTimeout(
+      `${base}/notifications/register-token`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: userId, token, platform }),
+      },
+      6000,
+    );
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchNotificationInbox(
+  userId: string,
+): Promise<AdminAnnouncement[]> {
+  try {
+    const base = await getBackendUrl();
+    const resp = await fetchWithTimeout(
+      `${base}/notifications/inbox?user_id=${encodeURIComponent(userId)}&limit=10`,
+      {},
+      6000,
+    );
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    return Array.isArray(data?.notifications) ? data.notifications : [];
+  } catch {
+    return [];
+  }
+}

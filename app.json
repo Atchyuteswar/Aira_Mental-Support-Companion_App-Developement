@@ -28,7 +28,19 @@
     },
     "plugins": [
       "llama.rn",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Aira to access your microphone for hands-free voice conversations.",
+          "speechRecognitionPermission": "Allow Aira to convert your spoken words into text privately.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
+        }
+      ]
     ],
     "extra": {
       "eas": {

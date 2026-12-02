@@ -7,7 +7,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { ActiveModelInfo, AiEngineMode } from "../api";
+import { ActiveModelInfo, AdminAnnouncement, AiEngineMode } from "../api";
 import {
   CalendarIcon,
   ChartIcon,
@@ -68,6 +68,8 @@ export function HomeScreen({
   onDismissReminder,
   proactiveNudge,
   onDismissProactiveNudge,
+  adminAnnouncement,
+  onDismissAdminAnnouncement,
   messages,
   moodEntries,
   journalEntries = [],
@@ -103,6 +105,8 @@ export function HomeScreen({
   onDismissReminder?: () => void;
   proactiveNudge?: ProactiveNudge | null;
   onDismissProactiveNudge?: () => void;
+  adminAnnouncement?: AdminAnnouncement | null;
+  onDismissAdminAnnouncement?: () => void;
   messages: StoredMessage[];
   moodEntries: MoodEntry[];
   journalEntries?: JournalEntry[];
@@ -312,6 +316,35 @@ export function HomeScreen({
         </FadeInView>
 
         {/* Subtle Contextual Banners */}
+        {adminAnnouncement && (
+          <View
+            style={[
+              styles.nudgeCard,
+              { backgroundColor: theme.surface, borderColor: theme.accent },
+            ]}
+          >
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={[typo.rowTitle, { color: theme.text }]}>
+                {adminAnnouncement.title}
+              </Text>
+              <Text style={[typo.caption, { color: theme.muted, lineHeight: 18 }]}>
+                {adminAnnouncement.body}
+              </Text>
+            </View>
+            {onDismissAdminAnnouncement && (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={onDismissAdminAnnouncement}
+                style={[styles.bannerBtn, { backgroundColor: theme.accentSoft, alignSelf: "flex-start" }]}
+              >
+                <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 12.5 }}>
+                  Got it
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
         {proactiveNudge && (
           <View
             style={[
