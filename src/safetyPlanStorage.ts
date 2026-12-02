@@ -8,6 +8,70 @@ export type SafetyPlan = {
   updatedAt: string;
 };
 
+export type TrustedContact = {
+  id: string;
+  name: string;
+  phone: string;
+  raw: string;
+};
+
+/**
+ * Parse lines from `safetyPlan.trustedContacts` into actionable call/SMS contacts.
+ * Supports formats like:
+ * - "Mom - +1 555-019-2834"
+ * - "Alex: 9876543210"
+ * - "Dr. Patel (555) 234-5678"
+ */
+export function parseTrustedContacts(rawText: string): TrustedContact[] {
+  if (!rawText.trim()) return [];
+  const lines = rawText
+    .split(/\r?\n|,/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const contacts: TrustedContact[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const phoneMatch = line.match(/(\+?\d[\d\s().-]{6,}\d)/);
+    const phone = phoneMatch ? phoneMatch[1].replace(/[^\d+]/g, "") : "";
+    const namePart = phoneMatch
+      ? line
+          .replace(phoneMatch[0], "")
+          .replace(/[-–—:|()]+/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+      : line;
+    contacts.push({
+      id: `tc-${i}-${phone || namePart.slice(0, 10)}`,
+      name: namePart || (phone ? `Contact ${i + 1}` : line),
+      phone,
+      raw: line,
+    });
+  }
+  return contacts;
+}
+
+export function formatContactLine(name: string, phone: string): string {
+  const cleanName = name.trim();
+  const cleanPhone = phone.trim();
+  if (cleanName && cleanPhone) return `${cleanName} — ${cleanPhone}`;
+  return cleanName || cleanPhone;
+}
+
+export function buildSosSmsUrl(phone: string, customMessage?: string): string {
+  const digits = phone.replace(/[^\d+]/g, "");
+  const body = encodeURIComponent(
+    customMessage ||
+      "Hey, I'm having a rough moment right now and could really use a quick check-in or someone to talk to.",
+  );
+  return `sms:${digits}?body=${body}`;
+}
+
+export function buildSosTelUrl(phone: string): string {
+  const digits = phone.replace(/[^\d+]/g, "");
+  return `tel:${digits}`;
+}
+
 export function createEmptySafetyPlan(): SafetyPlan {
   return {
     warningSigns: "",

@@ -7,6 +7,7 @@ export type ReminderSlot = "morning" | "afternoon" | "evening" | "night";
 export type ReminderPrefs = {
   enabled: boolean;
   slot: ReminderSlot;
+  smartNudgesEnabled?: boolean;
   dismissedDate?: string; // YYYY-MM-DD
 };
 
@@ -25,6 +26,7 @@ export const REMINDER_SLOTS: {
 const DEFAULT_REMINDER: ReminderPrefs = {
   enabled: false,
   slot: "evening",
+  smartNudgesEnabled: true,
 };
 
 export function getTodayKey(now: Date = new Date()): string {
@@ -45,6 +47,10 @@ export async function loadReminderPrefs(): Promise<ReminderPrefs> {
       slot: REMINDER_SLOTS.some((s) => s.id === parsed?.slot)
         ? parsed.slot
         : "evening",
+      smartNudgesEnabled:
+        typeof parsed?.smartNudgesEnabled === "boolean"
+          ? parsed.smartNudgesEnabled
+          : true,
       dismissedDate:
         typeof parsed?.dismissedDate === "string"
           ? parsed.dismissedDate

@@ -192,6 +192,7 @@ export function SettingsScreen({
   onUpdateDisplayName,
   onChangePassword,
   onExportData,
+  onExportEncryptedBackup,
   onRestoreData,
   onDeleteAccount,
   modelStatus,
@@ -240,7 +241,8 @@ export function SettingsScreen({
   onUpdateDisplayName?: (nextName: string) => Promise<void>;
   onChangePassword?: (currentPassword: string, newPassword: string) => Promise<void>;
   onExportData?: () => Promise<void>;
-  onRestoreData?: (jsonText: string) => Promise<void>;
+  onExportEncryptedBackup?: (passphrase: string) => Promise<void>;
+  onRestoreData?: (jsonText: string, passphrase?: string) => Promise<void>;
   onDeleteAccount?: () => Promise<void>;
   modelStatus: ModelStatus;
   downloadProgress: number;
@@ -281,6 +283,10 @@ export function SettingsScreen({
   const [showRestoreBox, setShowRestoreBox] = useState(false);
   const [restoreJson, setRestoreJson] = useState("");
   const [restoringJson, setRestoringJson] = useState(false);
+  const [showEncryptedBox, setShowEncryptedBox] = useState(false);
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [restorePassphrase, setRestorePassphrase] = useState("");
+  const [exportingEncrypted, setExportingEncrypted] = useState(false);
 
   useEffect(() => {
     setNameDraft(authUser?.display_name ?? "");
@@ -728,6 +734,88 @@ export function SettingsScreen({
                 { backgroundColor: theme.surface, borderColor: theme.border },
               ]}
             >
+              {onExportEncryptedBackup && (
+                <View style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => setShowEncryptedBox((v) => !v)}
+                    style={styles.listRow}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14.5 }}>
+                        Encrypted Cloud Backup (Drive / iCloud)
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 12.5 }}>
+                        Passphrase-encrypted file to save to your own cloud drive
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+                      {showEncryptedBox ? "Close" : "Encrypt"}
+                    </Text>
+                  </TouchableOpacity>
+                  {showEncryptedBox && (
+                    <View style={[styles.groupPadding, { paddingTop: 0, gap: 10 }]}>
+                      <TextInput
+                        style={[
+                          styles.fieldInput,
+                          {
+                            backgroundColor: theme.bg,
+                            color: theme.text,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                        placeholder="Choose a backup passphrase (6+ chars)..."
+                        placeholderTextColor={theme.muted}
+                        secureTextEntry
+                        value={backupPassphrase}
+                        onChangeText={setBackupPassphrase}
+                      />
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        disabled={exportingEncrypted || backupPassphrase.trim().length < 6}
+                        onPress={async () => {
+                          setExportingEncrypted(true);
+                          try {
+                            await onExportEncryptedBackup(backupPassphrase);
+                            setBackupPassphrase("");
+                            setShowEncryptedBox(false);
+                          } catch (err) {
+                            Alert.alert(
+                              "Backup Failed",
+                              err instanceof Error ? err.message : "Could not create encrypted backup.",
+                            );
+                          } finally {
+                            setExportingEncrypted(false);
+                          }
+                        }}
+                        style={[
+                          styles.smallBtn,
+                          {
+                            backgroundColor:
+                              backupPassphrase.trim().length >= 6
+                                ? theme.accent
+                                : theme.surfaceAlt,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color:
+                              backupPassphrase.trim().length >= 6 ? "#FFFFFF" : theme.muted,
+                            fontWeight: "700",
+                            fontSize: 13.5,
+                          }}
+                        >
+                          {exportingEncrypted
+                            ? "Encrypting..."
+                            : "Encrypt & Save to Drive / iCloud"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              )}
+
               {onExportData && (
                 <TouchableOpacity
                   activeOpacity={0.75}
@@ -976,6 +1064,41 @@ export function SettingsScreen({
                     }}
                   >
                     {reminderPrefs.enabled ? "On" : "Off"}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() =>
+                    onChangeReminderPrefs({
+                      ...reminderPrefs,
+                      smartNudgesEnabled: reminderPrefs.smartNudgesEnabled === false,
+                    })
+                  }
+                  style={[
+                    styles.listRow,
+                    { borderTopWidth: 1, borderTopColor: theme.border },
+                  ]}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={[typo.rowTitle, { color: theme.text }]}>
+                      Pattern-Aware Smart Nudges
+                    </Text>
+                    <Text style={[typo.caption, { color: theme.muted }]}>
+                      Subtle, guilt-free check-ins before flagged events or after rough stretches
+                    </Text>
+                  </View>
+                  <Text
+                    style={{
+                      color:
+                        reminderPrefs.smartNudgesEnabled !== false
+                          ? theme.accent
+                          : theme.muted,
+                      fontWeight: "700",
+                      fontSize: 13.5,
+                    }}
+                  >
+                    {reminderPrefs.smartNudgesEnabled !== false ? "On" : "Off"}
                   </Text>
                 </TouchableOpacity>
 
@@ -1566,6 +1689,88 @@ export function SettingsScreen({
                 </TouchableOpacity>
               )}
 
+              {onExportEncryptedBackup && (
+                <View style={{ borderTopWidth: 1, borderTopColor: theme.border }}>
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => setShowEncryptedBox((v) => !v)}
+                    style={styles.listRow}
+                  >
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ color: theme.text, fontWeight: "600", fontSize: 14.5 }}>
+                        Encrypted Cloud Backup (Drive / iCloud)
+                      </Text>
+                      <Text style={{ color: theme.muted, fontSize: 12.5 }}>
+                        Passphrase-encrypted file to save to your own cloud drive
+                      </Text>
+                    </View>
+                    <Text style={{ color: theme.accent, fontWeight: "700", fontSize: 13.5 }}>
+                      {showEncryptedBox ? "Close" : "Encrypt"}
+                    </Text>
+                  </TouchableOpacity>
+                  {showEncryptedBox && (
+                    <View style={[styles.groupPadding, { paddingTop: 0, gap: 10 }]}>
+                      <TextInput
+                        style={[
+                          styles.fieldInput,
+                          {
+                            backgroundColor: theme.bg,
+                            color: theme.text,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                        placeholder="Choose a backup passphrase (6+ chars)..."
+                        placeholderTextColor={theme.muted}
+                        secureTextEntry
+                        value={backupPassphrase}
+                        onChangeText={setBackupPassphrase}
+                      />
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        disabled={exportingEncrypted || backupPassphrase.trim().length < 6}
+                        onPress={async () => {
+                          setExportingEncrypted(true);
+                          try {
+                            await onExportEncryptedBackup(backupPassphrase);
+                            setBackupPassphrase("");
+                            setShowEncryptedBox(false);
+                          } catch (err) {
+                            Alert.alert(
+                              "Backup Failed",
+                              err instanceof Error ? err.message : "Could not create encrypted backup.",
+                            );
+                          } finally {
+                            setExportingEncrypted(false);
+                          }
+                        }}
+                        style={[
+                          styles.smallBtn,
+                          {
+                            backgroundColor:
+                              backupPassphrase.trim().length >= 6
+                                ? theme.accent
+                                : theme.surfaceAlt,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={{
+                            color:
+                              backupPassphrase.trim().length >= 6 ? "#FFFFFF" : theme.muted,
+                            fontWeight: "700",
+                            fontSize: 13.5,
+                          }}
+                        >
+                          {exportingEncrypted
+                            ? "Encrypting..."
+                            : "Encrypt & Save to Drive / iCloud"}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+                </View>
+              )}
+
               {onExportData && (
                 <TouchableOpacity
                   activeOpacity={0.75}
@@ -1620,12 +1825,27 @@ export function SettingsScreen({
                             minHeight: 84,
                           },
                         ]}
-                        placeholder="Paste your exported Aira JSON backup here..."
+                        placeholder="Paste your Aira JSON or encrypted backup here..."
                         placeholderTextColor={theme.muted}
                         value={restoreJson}
                         onChangeText={setRestoreJson}
                         multiline
                         textAlignVertical="top"
+                      />
+                      <TextInput
+                        style={[
+                          styles.fieldInput,
+                          {
+                            backgroundColor: theme.bg,
+                            color: theme.text,
+                            borderColor: theme.border,
+                          },
+                        ]}
+                        placeholder="Passphrase (only if restoring encrypted backup)"
+                        placeholderTextColor={theme.muted}
+                        secureTextEntry
+                        value={restorePassphrase}
+                        onChangeText={setRestorePassphrase}
                       />
                       <TouchableOpacity
                         activeOpacity={0.8}
@@ -1633,8 +1853,9 @@ export function SettingsScreen({
                         onPress={async () => {
                           setRestoringJson(true);
                           try {
-                            await onRestoreData(restoreJson);
+                            await onRestoreData(restoreJson, restorePassphrase);
                             setRestoreJson("");
+                            setRestorePassphrase("");
                             setShowRestoreBox(false);
                             Alert.alert("Restored", "Your backup data has been imported.");
                           } catch (err) {

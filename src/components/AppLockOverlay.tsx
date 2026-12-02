@@ -17,12 +17,14 @@ export function AppLockOverlay({
   onVerifyPin,
   onSavePin,
   onCancel,
+  onOpenQuickVent,
 }: {
   mode: "unlock" | "setup";
   theme: AppTheme;
   onVerifyPin?: (pin: string) => Promise<boolean>;
   onSavePin?: (pin: string) => Promise<void>;
   onCancel?: () => void;
+  onOpenQuickVent?: () => void;
 }) {
   const typo = useTypography();
   const [step, setStep] = useState<"enter" | "confirm">("enter");
@@ -188,6 +190,26 @@ export function AppLockOverlay({
             </View>
           ))}
         </View>
+
+        {mode === "unlock" && onOpenQuickVent && (
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={onOpenQuickVent}
+            style={{
+              marginTop: 4,
+              paddingVertical: 11,
+              paddingHorizontal: 18,
+              borderRadius: 99,
+              borderWidth: 1,
+              borderColor: theme.border,
+              backgroundColor: theme.surface,
+            }}
+          >
+            <Text style={[typo.rowTitle, { color: theme.accent, fontSize: typo.scale(13.5) }]}>
+              Quick vent without unlocking
+            </Text>
+          </TouchableOpacity>
+        )}
 
         {mode === "setup" && onCancel && (
           <TouchableOpacity

@@ -258,3 +258,272 @@ export function JournalIcon({ color, size = 22 }: IconProps) {
     </View>
   );
 }
+
+export function VoiceIcon({ color, size = 20 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.34,
+          height: s * 0.52,
+          borderRadius: s * 0.17,
+          borderWidth: 1.8,
+          borderColor: color,
+          marginBottom: s * 0.06,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          bottom: s * 0.24,
+          width: s * 0.62,
+          height: s * 0.32,
+          borderBottomLeftRadius: s * 0.31,
+          borderBottomRightRadius: s * 0.31,
+          borderLeftWidth: 1.8,
+          borderRightWidth: 1.8,
+          borderBottomWidth: 1.8,
+          borderColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          bottom: s * 0.1,
+          width: 1.8,
+          height: s * 0.16,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          bottom: s * 0.08,
+          width: s * 0.34,
+          height: 1.8,
+          borderRadius: 1,
+          backgroundColor: color,
+        }}
+      />
+    </View>
+  );
+}
+
+export function ShieldIcon({ color, size = 20 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.7,
+          height: s * 0.78,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderTopLeftRadius: 4,
+          borderTopRightRadius: 4,
+          borderBottomLeftRadius: s * 0.36,
+          borderBottomRightRadius: s * 0.36,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <View style={{ width: s * 0.28, height: 1.8, backgroundColor: color }} />
+        <View
+          style={{
+            position: "absolute",
+            width: 1.8,
+            height: s * 0.28,
+            backgroundColor: color,
+          }}
+        />
+      </View>
+    </View>
+  );
+}
+
+export function CalendarIcon({ color, size = 20 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.78,
+          height: s * 0.72,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderRadius: 4,
+          marginTop: s * 0.08,
+          overflow: "hidden",
+        }}
+      >
+        <View
+          style={{
+            width: "100%",
+            height: s * 0.22,
+            borderBottomWidth: 1.6,
+            borderBottomColor: color,
+          }}
+        />
+        <View
+          style={{
+            flex: 1,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-evenly",
+          }}
+        >
+          <View style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: color }} />
+          <View style={{ width: 3, height: 3, borderRadius: 1.5, backgroundColor: color }} />
+        </View>
+      </View>
+      <View
+        style={{
+          position: "absolute",
+          top: s * 0.08,
+          left: s * 0.28,
+          width: 1.8,
+          height: s * 0.16,
+          backgroundColor: color,
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          top: s * 0.08,
+          right: s * 0.28,
+          width: 1.8,
+          height: s * 0.16,
+          backgroundColor: color,
+        }}
+      />
+    </View>
+  );
+}
+
+export function ChartIcon({ color, size = 20 }: IconProps) {
+  const s = size;
+  return (
+    <View
+      style={{
+        width: s,
+        height: s,
+        flexDirection: "row",
+        alignItems: "flex-end",
+        justifyContent: "center",
+        gap: 3,
+        paddingBottom: s * 0.16,
+      }}
+    >
+      <View style={{ width: 3, height: s * 0.34, borderRadius: 1.5, backgroundColor: color }} />
+      <View style={{ width: 3, height: s * 0.62, borderRadius: 1.5, backgroundColor: color }} />
+      <View style={{ width: 3, height: s * 0.46, borderRadius: 1.5, backgroundColor: color }} />
+    </View>
+  );
+}
+
+export function FeatherIcon({ color, size = 20 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.66,
+          height: s * 0.28,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderTopLeftRadius: s * 0.2,
+          borderBottomRightRadius: s * 0.2,
+          transform: [{ rotate: "-42deg" }],
+        }}
+      />
+      <View
+        style={{
+          position: "absolute",
+          bottom: s * 0.16,
+          left: s * 0.2,
+          width: s * 0.56,
+          height: 1.8,
+          borderRadius: 1,
+          backgroundColor: color,
+        }}
+      />
+    </View>
+  );
+}
+
+export function PhoneIcon({ color, size = 18 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.62,
+          height: s * 0.62,
+          borderLeftWidth: 2,
+          borderBottomWidth: 2,
+          borderColor: color,
+          borderBottomLeftRadius: s * 0.28,
+          transform: [{ rotate: "-12deg" }],
+        }}
+      />
+    </View>
+  );
+}
+
+export function DocIcon({ color, size = 20 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.66,
+          height: s * 0.8,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderRadius: 4,
+          paddingHorizontal: s * 0.12,
+          justifyContent: "center",
+          gap: 3.5,
+        }}
+      >
+        <View style={{ width: "80%", height: 1.6, backgroundColor: color }} />
+        <View style={{ width: "100%", height: 1.6, backgroundColor: color }} />
+        <View style={{ width: "60%", height: 1.6, backgroundColor: color }} />
+      </View>
+    </View>
+  );
+}
+
+export function LockIcon({ color, size = 18 }: IconProps) {
+  const s = size;
+  return (
+    <View style={{ width: s, height: s, alignItems: "center", justifyContent: "center" }}>
+      <View
+        style={{
+          width: s * 0.42,
+          height: s * 0.34,
+          borderWidth: 1.8,
+          borderBottomWidth: 0,
+          borderColor: color,
+          borderTopLeftRadius: s * 0.21,
+          borderTopRightRadius: s * 0.21,
+          marginBottom: -2,
+        }}
+      />
+      <View
+        style={{
+          width: s * 0.66,
+          height: s * 0.46,
+          borderWidth: 1.8,
+          borderColor: color,
+          borderRadius: 4,
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <View style={{ width: 2.5, height: 4, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    </View>
+  );
+}

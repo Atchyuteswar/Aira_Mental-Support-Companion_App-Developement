@@ -1,13 +1,21 @@
 import React, { useEffect, useState } from "react";
 import {
   Alert,
+  Linking,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
-import { createEmptySafetyPlan, SafetyPlan } from "../safetyPlanStorage";
+import {
+  buildSosSmsUrl,
+  buildSosTelUrl,
+  createEmptySafetyPlan,
+  formatContactLine,
+  parseTrustedContacts,
+  SafetyPlan,
+} from "../safetyPlanStorage";
 import { AppTheme } from "../theme";
 import { AppTypography } from "../typography";
 
@@ -349,7 +357,19 @@ export function SafetyPlanTool({
   const [copingSteps, setCopingSteps] = useState(base.copingSteps);
   const [trustedContacts, setTrustedContacts] = useState(base.trustedContacts);
   const [safePlaces, setSafePlaces] = useState(base.safePlaces);
+  const [quickName, setQuickName] = useState("");
+  const [quickPhone, setQuickPhone] = useState("");
   const [saving, setSaving] = useState(false);
+
+  const parsedContacts = parseTrustedContacts(trustedContacts).filter((c) => Boolean(c.phone));
+
+  const handleAddContact = () => {
+    const line = formatContactLine(quickName, quickPhone);
+    if (!line) return;
+    setTrustedContacts((prev) => (prev.trim() ? `${prev.trim()}\n${line}` : line));
+    setQuickName("");
+    setQuickPhone("");
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -410,16 +430,118 @@ export function SafetyPlanTool({
         />
       </View>
 
-      <View style={{ gap: 6 }}>
+      <View style={{ gap: 8 }}>
         <Text style={[typo.sectionLabel, { color: theme.accent }]}>
-          TRUSTED PEOPLE TO CALL
+          TRUSTED PEOPLE TO CALL OR TEXT (SOS)
         </Text>
+
+        {parsedContacts.length > 0 && (
+          <View style={{ gap: 8 }}>
+            {parsedContacts.map((c) => (
+              <View
+                key={c.id}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  padding: 12,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: theme.crisisBorder,
+                  backgroundColor: theme.crisisBg,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 14 }} numberOfLines={1}>
+                    {c.name}
+                  </Text>
+                  <Text style={{ color: theme.muted, fontSize: 12 }} numberOfLines={1}>
+                    {c.phone}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => Linking.openURL(buildSosTelUrl(c.phone))}
+                  style={{
+                    minHeight: 38,
+                    paddingHorizontal: 13,
+                    borderRadius: 10,
+                    backgroundColor: theme.danger,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12.5 }}>
+                    Call now
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => Linking.openURL(buildSosSmsUrl(c.phone))}
+                  style={{
+                    minHeight: 38,
+                    paddingHorizontal: 13,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: theme.crisisBorder,
+                    backgroundColor: theme.surface,
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 12.5 }}>
+                    Text
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <TextInput
+            style={[
+              styles.textArea,
+              { flex: 1, backgroundColor: theme.bg, color: theme.text, borderColor: theme.border, minHeight: 44 },
+            ]}
+            placeholder="Name (e.g. Mom)"
+            placeholderTextColor={theme.muted}
+            value={quickName}
+            onChangeText={setQuickName}
+          />
+          <TextInput
+            style={[
+              styles.textArea,
+              { flex: 1, backgroundColor: theme.bg, color: theme.text, borderColor: theme.border, minHeight: 44 },
+            ]}
+            placeholder="Phone number"
+            placeholderTextColor={theme.muted}
+            keyboardType="phone-pad"
+            value={quickPhone}
+            onChangeText={setQuickPhone}
+          />
+          <TouchableOpacity
+            activeOpacity={0.8}
+            disabled={!quickPhone.trim()}
+            onPress={handleAddContact}
+            style={{
+              minHeight: 44,
+              paddingHorizontal: 14,
+              borderRadius: 12,
+              backgroundColor: quickPhone.trim() ? theme.accent : theme.surfaceAlt,
+              justifyContent: "center",
+            }}
+          >
+            <Text style={{ color: quickPhone.trim() ? "#FFFFFF" : theme.muted, fontWeight: "700", fontSize: 13 }}>
+              Add
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         <TextInput
           style={[
             styles.textArea,
             { backgroundColor: theme.bg, color: theme.text, borderColor: theme.border, minHeight: 68 },
           ]}
-          placeholder="Names & phone numbers of friends, family, or professionals..."
+          placeholder="One per line: Mom — +1 555-019-2834"
           placeholderTextColor={theme.muted}
           value={trustedContacts}
           onChangeText={setTrustedContacts}

@@ -16,6 +16,8 @@ import {
   ThoughtReframeTool,
   WindDownTool,
 } from "../components/WellnessTools";
+import { JournalEntry } from "../journalStorage";
+import { computeMoodCorrelations } from "../moodCorrelations";
 import { MOOD_OPTIONS, MoodEntry } from "../moodStorage";
 import { CRISIS_FALLBACK } from "../safety";
 import { hasSafetyPlanContent, SafetyPlan } from "../safetyPlanStorage";
@@ -206,6 +208,7 @@ export function WellnessScreen({
   isCompact = false,
   isTablet = false,
   moodEntries,
+  journalEntries = [],
   memories,
   insights,
   weeklyDigest,
@@ -218,6 +221,8 @@ export function WellnessScreen({
   onDeleteMemory,
   onOpenResource,
   onStartChatWithPrompt,
+  onOpenSessionPrep,
+  onOpenCalendarEvents,
   deepLink,
 }: {
   theme: AppTheme;
@@ -226,6 +231,7 @@ export function WellnessScreen({
   isCompact?: boolean;
   isTablet?: boolean;
   moodEntries: MoodEntry[];
+  journalEntries?: JournalEntry[];
   memories: CompanionMemory[];
   insights: BackendInsights | null;
   weeklyDigest?: WeeklyDigest;
@@ -241,6 +247,8 @@ export function WellnessScreen({
   onDeleteMemory: (id: string) => void;
   onOpenResource: (contact: string) => void;
   onStartChatWithPrompt?: (prompt: string) => void;
+  onOpenSessionPrep?: () => void;
+  onOpenCalendarEvents?: () => void;
   deepLink?: { page: WellnessSubPage; nonce: number } | null;
 }) {
   const typo = useTypography();
@@ -815,6 +823,7 @@ export function WellnessScreen({
 
   // --- Sub-Page 2: Mood Patterns & Check-ins ---
   if (subPage === "moods") {
+    const correlations = computeMoodCorrelations(moodEntries, journalEntries);
     return (
       <ScrollView
         style={{ flex: 1, backgroundColor: theme.bg }}
@@ -829,11 +838,72 @@ export function WellnessScreen({
         <View style={{ width: "100%", maxWidth, gap: 20 }}>
           <SubPageHeader
             title="Mood Patterns"
-            subtitle="Your 7-day trend, mood breakdown, and recent check-ins."
+            subtitle="Observed correlations, 7-day rhythm, and recent check-ins."
             onBack={() => setSubPage(null)}
             theme={theme}
             typo={typo}
           />
+
+          {/* Correlation Insights */}
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: theme.surface, borderColor: theme.border },
+            ]}
+          >
+            <Text style={[styles.cardTitle, { color: theme.text }]}>
+              Observed correlations
+            </Text>
+            {correlations.length === 0 ? (
+              <Text style={{ color: theme.muted, fontSize: 13.5, lineHeight: 20 }}>
+                Keep tagging your check-ins (like Sleep, Work, Social) and writing in your journal — Aira will surface real correlations here once 2+ patterns emerge.
+              </Text>
+            ) : (
+              <View style={{ gap: 10 }}>
+                {correlations.map((c) => {
+                  const accentColor =
+                    MOOD_OPTIONS.find((m) => m.id === c.accentMood)?.color ?? theme.accent;
+                  return (
+                    <View
+                      key={c.id}
+                      style={{
+                        padding: 13,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: theme.border,
+                        backgroundColor: theme.bg,
+                        gap: 4,
+                      }}
+                    >
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <View
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: 4,
+                            backgroundColor: accentColor,
+                          }}
+                        />
+                        <Text
+                          style={{
+                            color: theme.text,
+                            fontWeight: "700",
+                            fontSize: 14,
+                            flex: 1,
+                          }}
+                        >
+                          {c.headline}
+                        </Text>
+                      </View>
+                      <Text style={{ color: theme.muted, fontSize: 12.5, lineHeight: 18 }}>
+                        {c.detail}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
 
           <View
             style={[
@@ -1492,11 +1562,31 @@ export function WellnessScreen({
                 title="Personal Safety Plan"
                 subtitle={
                   hasSafetyPlanContent(safetyPlan ?? null)
-                    ? "Saved · warning signs, calming steps & trusted people"
-                    : "Create your private crisis & grounding plan"
+                    ? "Saved · 1-tap SOS call/text contacts & calming steps"
+                    : "Create your private crisis & SOS contact plan"
                 }
                 badge={hasSafetyPlanContent(safetyPlan ?? null) ? "Ready" : undefined}
                 onPress={() => setSubPage("safetyplan")}
+                theme={theme}
+                typo={typo}
+                bordered
+              />
+            )}
+            {onOpenSessionPrep && (
+              <WellnessMenuRow
+                title="Therapist Session Prep"
+                subtitle="Generate an anonymized summary to share with a real therapist"
+                onPress={onOpenSessionPrep}
+                theme={theme}
+                typo={typo}
+                bordered
+              />
+            )}
+            {onOpenCalendarEvents && (
+              <WellnessMenuRow
+                title="Upcoming Stressful Events"
+                subtitle="Opt-in anticipation check-ins before exams, interviews & deadlines"
+                onPress={onOpenCalendarEvents}
                 theme={theme}
                 typo={typo}
                 bordered

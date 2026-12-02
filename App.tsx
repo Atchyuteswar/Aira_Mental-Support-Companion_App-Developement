@@ -76,9 +76,24 @@ import {
   verifyAppLockPin,
 } from "./src/appLockStorage";
 import { AppLockOverlay } from "./src/components/AppLockOverlay";
+import { CalendarAnticipationModal } from "./src/components/CalendarAnticipationModal";
+import { QuickVentModal } from "./src/components/QuickVentModal";
 import { ScreenView } from "./src/components/ScreenView";
+import { SessionPrepModal } from "./src/components/SessionPrepModal";
 import { SplashScreen } from "./src/components/SplashScreen";
 import { TabBar } from "./src/components/TabBar";
+import { VoiceModeModal } from "./src/components/VoiceModeModal";
+import {
+  AnticipatedEvent,
+  loadAnticipatedEvents,
+  saveAnticipatedEvents,
+} from "./src/calendarEvents";
+import {
+  decryptBackupPayload,
+  encryptBackupPayload,
+  isEncryptedBackup,
+} from "./src/encryptedBackup";
+import { computeProactiveNudge } from "./src/proactiveCheckin";
 import { getOrCreateDeviceId } from "./src/deviceId";
 import { useAppNavigation } from "./src/navigation";
 import {
@@ -89,7 +104,11 @@ import {
   ReminderPrefs,
   saveReminderPrefs,
 } from "./src/reminderStorage";
-import { loadSafetyPlan, SafetyPlan } from "./src/safetyPlanStorage";
+import {
+  loadSafetyPlan,
+  parseTrustedContacts,
+  SafetyPlan,
+} from "./src/safetyPlanStorage";
 import { buildWeeklyDigest } from "./src/weeklyDigest";
 import {
   JournalEntry,
@@ -251,6 +270,13 @@ function AppRoot() {
     page: WellnessSubPage;
     nonce: number;
   } | null>(null);
+  const [showVoiceMode, setShowVoiceMode] = useState(false);
+  const [showQuickVent, setShowQuickVent] = useState(false);
+  const [quickVentFromLock, setQuickVentFromLock] = useState(false);
+  const [showCalendarModal, setShowCalendarModal] = useState(false);
+  const [showSessionPrep, setShowSessionPrep] = useState(false);
+  const [anticipatedEvents, setAnticipatedEvents] = useState<AnticipatedEvent[]>([]);
+  const [dismissedNudgeId, setDismissedNudgeId] = useState<string | null>(null);
   const downloadInFlightRef = useRef(false);
   const manualPauseRef = useRef(false);
 
@@ -423,6 +449,9 @@ function AppRoot() {
         setUserProfile(savedProfile);
         loadSafetyPlan(effectiveUserId).then((sp) => {
           if (sp) setSafetyPlan(sp);
+        });
+        loadAnticipatedEvents(effectiveUserId).then((evs) => {
+          if (evs.length > 0) setAnticipatedEvents(evs);
         });
         getSyncQueueCount().then((cnt) => setPendingSyncCount(cnt));
         if (savedProfile?.onboardingCompleted) {
@@ -608,28 +637,45 @@ function AppRoot() {
     await changeAccountPassword(currentPassword, newPassword);
   };
 
+  const buildExportPayload = () => ({
+    exported_at: new Date().toISOString(),
+    account: authSession?.user ?? { id: userId, mode: "guest" },
+    profile: userProfile,
+    safety_plan: safetyPlan,
+    anticipated_events: anticipatedEvents,
+    memories,
+    mood_checkins: moodEntries,
+    journal_entries: journalEntries,
+    active_chat: messages,
+    archived_chats: sessions,
+  });
+
   const handleExportUserData = async () => {
-    const payload = {
-      exported_at: new Date().toISOString(),
-      account: authSession?.user ?? { id: userId, mode: "guest" },
-      profile: userProfile,
-      safety_plan: safetyPlan,
-      memories,
-      mood_checkins: moodEntries,
-      journal_entries: journalEntries,
-      active_chat: messages,
-      archived_chats: sessions,
-    };
     await Share.share({
       title: "Aira Personal Data Export",
-      message: JSON.stringify(payload, null, 2),
+      message: JSON.stringify(buildExportPayload(), null, 2),
     });
   };
 
-  const handleRestoreUserData = async (jsonText: string) => {
-    const parsed = JSON.parse(jsonText.trim());
+  const handleExportEncryptedBackup = async (passphrase: string) => {
+    const encryptedText = encryptBackupPayload(buildExportPayload(), passphrase);
+    await Share.share({
+      title: "Aira Encrypted Cloud Backup (Save to Drive / iCloud)",
+      message: encryptedText,
+    });
+  };
+
+  const handleRestoreUserData = async (jsonText: string, passphrase?: string) => {
+    const raw = jsonText.trim();
+    const parsed = isEncryptedBackup(raw)
+      ? (decryptBackupPayload(raw, passphrase || "") as Record<string, any>)
+      : JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") {
-      throw new Error("Backup must be a valid Aira JSON export.");
+      throw new Error("Backup must be a valid Aira JSON or encrypted backup.");
+    }
+    if (Array.isArray(parsed.anticipated_events) && userId) {
+      setAnticipatedEvents(parsed.anticipated_events);
+      await saveAnticipatedEvents(userId, parsed.anticipated_events);
     }
     if (Array.isArray(parsed.memories)) {
       setMemories(parsed.memories);
@@ -1295,6 +1341,91 @@ function AppRoot() {
     }
   };
 
+  // Support quick-vent deep link (e.g. aira://quick-vent from lock-screen shortcut)
+  useEffect(() => {
+    const handleUrl = (url: string | null | undefined) => {
+      if (!url) return;
+      if (url.toLowerCase().includes("quick-vent")) {
+        setQuickVentFromLock(appLocked);
+        setShowQuickVent(true);
+      }
+    };
+    Linking.getInitialURL().then(handleUrl).catch(() => {});
+    const sub = Linking.addEventListener("url", (e) => handleUrl(e.url));
+    return () => sub.remove();
+  }, [appLocked]);
+
+  const handleVoiceMessage = async (spokenText: string): Promise<string> => {
+    if (!userId) return "Sign in or wait a moment for Aira to finish starting up.";
+    const uid = userId;
+    const now = new Date().toISOString();
+    const userMsg: StoredMessage = {
+      id: Date.now().toString(),
+      role: "user",
+      content: spokenText,
+      timestamp: now,
+    };
+    const withUser = [...messages, userMsg];
+    setMessages(withUser);
+    const history = withUser
+      .filter((m) => !m.isCrisis)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    const sendViaServer = () => sendMessageToServer(uid, spokenText, persona);
+    const sendViaLocal = () =>
+      sendMessageLocal(uid, spokenText, history.slice(0, -1), () => {}, persona);
+
+    let res: Awaited<ReturnType<typeof sendViaServer>> | Awaited<ReturnType<typeof sendViaLocal>>;
+    if (effectiveEngineMode === "server") {
+      try {
+        res = await sendViaServer();
+      } catch (e) {
+        if (!localModelReady) throw e;
+        res = await sendViaLocal();
+      }
+    } else {
+      try {
+        res = await sendViaLocal();
+      } catch (e) {
+        try {
+          res = await sendViaServer();
+        } catch {
+          throw e;
+        }
+      }
+    }
+
+    const botMsg: StoredMessage = {
+      id: (Date.now() + 1).toString(),
+      role: "assistant",
+      content: res.reply,
+      timestamp: new Date().toISOString(),
+      isCrisis: res.is_crisis,
+      resources:
+        "resources" in res && Array.isArray(res.resources)
+          ? res.resources
+          : undefined,
+    };
+    const finalMsgs = [...withUser, botMsg];
+    setMessages(finalMsgs);
+    await saveLocalHistory(finalMsgs);
+    return res.reply;
+  };
+
+  const parsedTrustedContacts = parseTrustedContacts(
+    safetyPlan?.trustedContacts ?? "",
+  ).filter((c) => Boolean(c.phone));
+
+  const activeProactiveNudge = computeProactiveNudge({
+    reminderPrefs,
+    moodEntries,
+    events: anticipatedEvents,
+  });
+  const visibleProactiveNudge =
+    activeProactiveNudge && activeProactiveNudge.id !== dismissedNudgeId
+      ? activeProactiveNudge
+      : null;
+
   const openResource = (contact: string) => {
     if (contact.startsWith("http")) {
       Linking.openURL(contact);
@@ -1430,8 +1561,15 @@ function AppRoot() {
                   setReminderPrefs(next);
                   saveReminderPrefs(next).catch(() => {});
                 }}
+                proactiveNudge={visibleProactiveNudge}
+                onDismissProactiveNudge={() => {
+                  if (visibleProactiveNudge) {
+                    setDismissedNudgeId(visibleProactiveNudge.id);
+                  }
+                }}
                 messages={messages}
                 moodEntries={moodEntries}
+                journalEntries={journalEntries}
                 streakDays={insights?.streak_days ?? 0}
                 engineMode={effectiveEngineMode}
                 modelStatus={modelStatus}
@@ -1441,6 +1579,13 @@ function AppRoot() {
                 onSelectMood={handleSelectMood}
                 onStartChatWithPrompt={handleStartChatWithPrompt}
                 onOpenChat={() => navigate("chat")}
+                onOpenVoiceMode={() => setShowVoiceMode(true)}
+                onOpenQuickVent={() => {
+                  setQuickVentFromLock(false);
+                  setShowQuickVent(true);
+                }}
+                onOpenCalendarEvents={() => setShowCalendarModal(true)}
+                onOpenSessionPrep={() => setShowSessionPrep(true)}
                 onOpenWellness={(page) => {
                   if (page) setWellnessLink({ page, nonce: Date.now() });
                   navigate("wellness");
@@ -1473,6 +1618,8 @@ function AppRoot() {
                 onSend={handleSend}
                 onClearChat={handleStartNewChat}
                 onOpenHistory={() => navigate("chat", "history")}
+                onOpenVoiceMode={() => setShowVoiceMode(true)}
+                trustedContacts={parsedTrustedContacts}
                 onOpenResource={openResource}
               />
             </ScreenView>
@@ -1518,6 +1665,7 @@ function AppRoot() {
                 isCompact={isCompact}
                 isTablet={isTablet}
                 moodEntries={moodEntries}
+                journalEntries={journalEntries}
                 memories={memories}
                 insights={insights}
                 weeklyDigest={buildWeeklyDigest({
@@ -1536,6 +1684,8 @@ function AppRoot() {
                 onDeleteMemory={handleDeleteMemory}
                 onOpenResource={openResource}
                 onStartChatWithPrompt={handleStartChatWithPrompt}
+                onOpenSessionPrep={() => setShowSessionPrep(true)}
+                onOpenCalendarEvents={() => setShowCalendarModal(true)}
               />
             </ScreenView>
 
@@ -1559,6 +1709,7 @@ function AppRoot() {
                 onUpdateDisplayName={handleUpdateDisplayName}
                 onChangePassword={handleChangePassword}
                 onExportData={handleExportUserData}
+                onExportEncryptedBackup={handleExportEncryptedBackup}
                 onRestoreData={handleRestoreUserData}
                 onDeleteAccount={handleDeleteAccount}
                 modelStatus={modelStatus}
@@ -1634,8 +1785,50 @@ function AppRoot() {
             if (ok) setAppLocked(false);
             return ok;
           }}
+          onOpenQuickVent={() => {
+            setQuickVentFromLock(true);
+            setShowQuickVent(true);
+          }}
         />
       )}
+
+      <VoiceModeModal
+        visible={showVoiceMode}
+        theme={theme}
+        onClose={() => setShowVoiceMode(false)}
+        onSendVoiceMessage={handleVoiceMessage}
+      />
+
+      <QuickVentModal
+        visible={showQuickVent}
+        theme={theme}
+        fromLockScreen={quickVentFromLock}
+        onClose={() => setShowQuickVent(false)}
+        onSaveVent={async (text) => {
+          await handleSaveJournal(text, null);
+        }}
+      />
+
+      <CalendarAnticipationModal
+        visible={showCalendarModal}
+        theme={theme}
+        events={anticipatedEvents}
+        onClose={() => setShowCalendarModal(false)}
+        onSaveEvents={async (next) => {
+          setAnticipatedEvents(next);
+          if (userId) await saveAnticipatedEvents(userId, next);
+        }}
+      />
+
+      <SessionPrepModal
+        visible={showSessionPrep}
+        theme={theme}
+        profile={userProfile}
+        moodEntries={moodEntries}
+        journalEntries={journalEntries}
+        messages={messages}
+        onClose={() => setShowSessionPrep(false)}
+      />
 
       {settingUpPin && (
         <AppLockOverlay

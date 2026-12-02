@@ -5,6 +5,7 @@ import {
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -22,9 +23,15 @@ const CHAT_OPENERS = [
   { label: "One small step", text: "I feel stuck right now. Help me find one tiny, doable next step." },
 ];
 import { AiEngineMode } from "../api";
+import { VoiceIcon } from "../components/Icons";
 import { BreathingOrb, ScalePressable } from "../components/Motion";
 import { TypingDots } from "../components/TypingDots";
 import { StoredMessage } from "../llm";
+import {
+  buildSosSmsUrl,
+  buildSosTelUrl,
+  TrustedContact,
+} from "../safetyPlanStorage";
 import { AppTheme } from "../theme";
 import { fonts, useTypography } from "../typography";
 import { ModelStatus } from "./HomeScreen";
@@ -35,6 +42,7 @@ function MessageBubble({
   maxBubbleWidth,
   isCompact,
   isTablet,
+  trustedContacts = [],
   onOpenResource,
 }: {
   item: StoredMessage;
@@ -42,6 +50,7 @@ function MessageBubble({
   maxBubbleWidth: `${number}%`;
   isCompact: boolean;
   isTablet: boolean;
+  trustedContacts?: TrustedContact[];
   onOpenResource: (contact: string) => void;
 }) {
   const slideAnim = useRef(new Animated.Value(10)).current;
@@ -124,6 +133,63 @@ function MessageBubble({
           {item.content}
         </Text>
 
+        {item.isCrisis && trustedContacts.length > 0 && (
+          <View style={{ marginTop: 14, gap: 8 }}>
+            <Text style={{ color: theme.danger, fontWeight: "700", fontSize: 12.5 }}>
+              Reach your trusted contacts now
+            </Text>
+            {trustedContacts.map((c) => (
+              <View
+                key={c.id}
+                style={[
+                  styles.resourceBtn,
+                  {
+                    backgroundColor: theme.surface,
+                    borderColor: theme.crisisBorder,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 13.5 }} numberOfLines={1}>
+                    {c.name}
+                  </Text>
+                  <Text style={{ color: theme.muted, fontSize: 12 }} numberOfLines={1}>
+                    {c.phone}
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => Linking.openURL(buildSosTelUrl(c.phone))}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 9,
+                    backgroundColor: theme.danger,
+                  }}
+                >
+                  <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12 }}>Call</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => Linking.openURL(buildSosSmsUrl(c.phone))}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    borderRadius: 9,
+                    borderWidth: 1,
+                    borderColor: theme.crisisBorder,
+                  }}
+                >
+                  <Text style={{ color: theme.text, fontWeight: "700", fontSize: 12 }}>Text</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+          </View>
+        )}
+
         {item.resources && (
           <View style={{ marginTop: 14, gap: 8 }}>
             {item.resources.map((r) => (
@@ -181,6 +247,8 @@ export function ChatScreen({
   onSend,
   onClearChat,
   onOpenHistory,
+  onOpenVoiceMode,
+  trustedContacts = [],
   onOpenResource,
 }: {
   theme: AppTheme;
@@ -199,6 +267,8 @@ export function ChatScreen({
   onSend: () => void;
   onClearChat: () => void;
   onOpenHistory: () => void;
+  onOpenVoiceMode?: () => void;
+  trustedContacts?: TrustedContact[];
   onOpenResource: (contact: string) => void;
 }) {
   const typo = useTypography();
@@ -446,6 +516,7 @@ export function ChatScreen({
                 maxBubbleWidth={maxBubbleWidth}
                 isCompact={isCompact}
                 isTablet={isTablet}
+                trustedContacts={trustedContacts}
                 onOpenResource={onOpenResource}
               />
             )}
@@ -563,25 +634,29 @@ export function ChatScreen({
               />
               {!input.trim() && !thinking && (
                 <TouchableOpacity
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                   onPress={() => {
-                    inputRef.current?.focus();
-                    Alert.alert(
-                      "Voice Dictation",
-                      "Tap the microphone icon on your keyboard to speak directly into Aira.",
-                    );
+                    if (onOpenVoiceMode) {
+                      onOpenVoiceMode();
+                    } else {
+                      inputRef.current?.focus();
+                      Alert.alert(
+                        "Voice Dictation",
+                        "Tap the microphone icon on your keyboard to speak directly into Aira.",
+                      );
+                    }
                   }}
                   style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 6,
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    backgroundColor: theme.accentSoft,
                     justifyContent: "center",
                     alignItems: "center",
                   }}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 >
-                  <Text style={[typo.caption, { color: theme.muted, fontWeight: "700" }]}>
-                    Mic
-                  </Text>
+                  <VoiceIcon color={theme.accent} size={18} />
                 </TouchableOpacity>
               )}
               <ScalePressable
